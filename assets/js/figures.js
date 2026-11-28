@@ -794,7 +794,8 @@ var Figures = (function () {
       var h = inPane ? (box.clientHeight || Math.round(w * 0.75)) : Math.round(w * ratio(w));
 
       var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, LITE ? 1.5 : 2));
+      var dprHi = Math.min(devicePixelRatio || 1, LITE ? 1.5 : 2);
+      renderer.setPixelRatio(dprHi);
       renderer.setSize(w, h);
       renderer.outputEncoding = THREE.sRGBEncoding;
       /* Самолёт белый, и при линейной кривой светлые борта выбивает в лист
@@ -926,7 +927,15 @@ var Figures = (function () {
       }
       /* экраны G1000 в кабине сменились (g1000.js → cockpit.js) — перерисовать */
       listen(window, 'g1000:redraw', function () { render(); });
-      function render() {
+      /* Перерисовка — не чаще раза за кадр и только когда что-то поменялось.
+         Раньше сцена (на общем виде больше 2000 деталей) рисовалась каждый кадр
+         без остановки, а каждое движение мыши и щелчок колеса добавляли ещё по
+         отрисовке прямо в обработчике — по несколько за кадр: камера отставала
+         и дёргалась. render() теперь только просит кадр, рисует draw(). */
+      var drawQ = 0;
+      function render() { if (!drawQ && !dead) drawQ = requestAnimationFrame(flushDraw); }
+      function flushDraw() { drawQ = 0; draw(); }
+      function draw() {
         lod();
         /* Под пол камеру не пускаем: снизу пол прозрачен, и вид
            получается не с земли, а из-под земли. */
@@ -935,6 +944,28 @@ var Figures = (function () {
           camera.lookAt(ctrl.target);
         }
         renderer.render(scene, camera);
+      }
+      /* Пока камера движется, на экранах с масштабом больше 100 % рисуем точка
+         в точку (вчетверо меньше пикселей при масштабе 200 %), а через 0,2 с после
+         остановки — снова чётко: движение плавное и на слабой видеокарте. */
+      var dprLow = false, tSharp = 0, sizeV = new THREE.Vector2();
+      function moving() {
+        if (dprHi <= 1.2 || dead) return;
+        if (!dprLow) {
+          dprLow = true;
+          renderer.getSize(sizeV);
+          renderer.setPixelRatio(1);
+          renderer.setSize(sizeV.x, sizeV.y, false);
+        }
+        clearTimeout(tSharp);
+        tSharp = setTimeout(function () {
+          if (dead) return;
+          dprLow = false;
+          renderer.getSize(sizeV);
+          renderer.setPixelRatio(dprHi);
+          renderer.setSize(sizeV.x, sizeV.y, false);
+          render();
+        }, 220);
       }
       /* Тень от самолёта считаем не каждый кадр, а когда сцена меняется:
          слой включили, обшивку сняли, идёт сценарий. */
@@ -984,7 +1015,7 @@ var Figures = (function () {
          в осях glTF, метры. На странице — { src, chips: [{ title, groups, view }] }:
          кнопки, которые подводят камеру к узлу и раскладывают его. */
       var exOpts = !opts.explode ? null : typeof opts.explode === 'string' ? { src: opts.explode } : opts.explode;
-      var exData = null, exTick = null, exIso = null;
+      var exData = null, exTick = null, exIso = null, zoomTick = null;
       var exReady = exOpts
         ? fetch(withV(exOpts.src)).then(function (r) { return r.json(); })
           .then(function (d) { exData = d; }).catch(function (e) { console.warn('разборка:', e); })
@@ -1463,7 +1494,11 @@ var Figures = (function () {
         }
 
         ctrl = new THREE.OrbitControls(camera, renderer.domElement);
-        ctrl.enableDamping = true;
+        /* Без инерции: модель идёт за мышью один к одному и останавливается вместе
+           с ней. С инерцией камера «доплывала» после отпускания, а без постоянного
+           цикла (prefers-reduced-motion) применяла за движение мыши лишь 5 %
+           поворота и догоняла рывками — модель тянулась за мышью резиной. */
+        ctrl.enableDamping = false;
         /* Свободное перемещение по сцене: одним пальцем (или ЛКМ) вращаем,
            двумя пальцами (ПКМ, Shift+ЛКМ) — двигаем точку обзора.
            Без этого камера намертво привязана к центру модели. */
@@ -1474,7 +1509,7 @@ var Figures = (function () {
         ctrl.rotateSpeed = 0.85;
         /* Чтобы модель отзывалась на вращение и когда постоянный цикл
            отключён (prefers-reduced-motion или схема ушла с экрана). */
-        ctrl.addEventListener('change', render);
+        ctrl.addEventListener('change', function () { moving(); render(); });
 
         /* Стартовый ракурс в долях габарита. Размах у самолёта втрое больше
            высоты, и в высоком кадре модель встаёт далеко — такому случаю
@@ -1828,6 +1863,30 @@ var Figures = (function () {
           while (o) { if (!o.visible) return false; o = o.parent; }
           return true;
         }
+        /* Первая деталь на луче. Сперва габариты (дёшево), потом треугольники —
+           от ближней детали к дальней, пока следующая заведомо дальше найденной.
+           Находит ту же деталь, что intersectObjects, но в разы быстрее: на общем
+           виде самолёта (2300 деталей, 1,8 млн треугольников) — до 13 мс вместо 32. */
+        var rbBox = new THREE.Box3(), rbP = new THREE.Vector3();
+        function firstHit(rc, cand) {
+          var near = [];
+          for (var i = 0; i < cand.length; i++) {
+            var o = cand[i], g = o.geometry;
+            if (!g || !o.layers.test(rc.layers)) continue;
+            if (!g.boundingBox) g.computeBoundingBox();
+            rbBox.copy(g.boundingBox).applyMatrix4(o.matrixWorld);
+            if (rbBox.containsPoint(rc.ray.origin)) { near.push({ d: 0, o: o }); continue; }
+            if (rc.ray.intersectBox(rbBox, rbP)) near.push({ d: rc.ray.origin.distanceTo(rbP), o: o });
+          }
+          near.sort(function (a, b) { return a.d - b.d; });
+          var best = null;
+          for (var j = 0; j < near.length; j++) {
+            if (best && near[j].d > best.distance) break;
+            var h = rc.intersectObject(near[j].o, false)[0];
+            if (h && (!best || h.distance < best.distance)) best = h;
+          }
+          return best;
+        }
         /* Деталь под курсором: подпись по словарю, иначе имя из модели. */
         function pick(cx, cy) {
           var b = renderer.domElement.getBoundingClientRect();
@@ -1840,7 +1899,7 @@ var Figures = (function () {
              не ткнуть сквозь висящий перед ней призрак. Земля и небо
              зала лежат вне root и в выборку не попадают. */
           var cand = parts.filter(function (o) { return !o.__dim && shown(o); });
-          var hit = ray.intersectObjects(cand, false)[0];
+          var hit = firstHit(ray, cand);
           if (!hit) return null;
           /* Кликнуть можно по вложенному мешу, у которого своего имени в словаре
              нет, — поднимаемся по родителям до первого известного узла. */
@@ -2092,7 +2151,7 @@ var Figures = (function () {
           navPt.y = -((cy - b.top) / b.height) * 2 + 1;
           navRay.setFromCamera(navPt, camera);
           var cand = parts.filter(function (o) { return !o.__dim && shown(o); });
-          var hit = navRay.intersectObjects(cand, false)[0];
+          var hit = firstHit(navRay, cand);
           return { origin: navRay.ray.origin.clone(), dir: navRay.ray.direction.clone(), dist: hit ? hit.distance : null };
         }
         function viewDir() { var v = new THREE.Vector3(); camera.getWorldDirection(v); return v; }
@@ -2104,14 +2163,29 @@ var Figures = (function () {
           var depth = Math.max(ctrl.target.clone().sub(camera.position).dot(v), r * 0.05);
           return h.origin.clone().addScaledVector(h.dir, k > 1e-3 ? depth / k : depth);
         }
+        /* Щелчок колеса не прыгает, а доезжает за ~0,1 с: шаги копятся в zoomLeft,
+           общий цикл отрабатывает их по кадрам (zoomTick). Без цикла
+           (prefers-reduced-motion) — сразу. */
+        var zoomLeft = 0;
         function zoomAt(cx, cy, steps) {
           var now = performance.now();
-          /* одна точка на весь жест колеса: луч по всей сборке — не на каждый щелчок */
+          /* одна точка на весь жест колеса: луч по сборке — не на каждый щелчок */
           if (!navAnchor || now - navAnchor.t > 400 || Math.abs(cx - navAnchor.x) + Math.abs(cy - navAnchor.y) > 6) {
             var h = navHit(cx, cy);
             navAnchor = { x: cx, y: cy, p: pointUnder(h), dir: h.dir };
           }
           navAnchor.t = now;
+          if (reduced) { zoomBy(steps); return; }
+          zoomLeft = clamp(zoomLeft + steps, -8, 8);
+        }
+        zoomTick = function (dt) {
+          if (!zoomLeft || !navAnchor) return false;
+          var d = Math.abs(zoomLeft) < 0.02 ? zoomLeft : zoomLeft * (1 - Math.exp(-dt / 0.06));
+          zoomLeft -= d;
+          zoomBy(d);
+          return true;
+        };
+        function zoomBy(steps) {
           var P = navAnchor.p, s = Math.pow(0.8, steps);
           var dP = camera.position.distanceTo(P), dT = camera.position.distanceTo(ctrl.target);
           if (steps > 0 && (dP * (1 - s) < r * 0.004 * steps || dT * s < ctrl.minDistance * 1.2)) {
@@ -2138,7 +2212,8 @@ var Figures = (function () {
           e.stopPropagation();          /* до OrbitControls колесо не доходит */
           hideTip();
           var dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-          var steps = Math.max(-4, Math.min(4, -dy / 100));
+          /* щипок на тачпаде приходит колесом с Ctrl и мелкими шагами — усиливаем */
+          var steps = Math.max(-4, Math.min(4, -dy / (e.ctrlKey ? 40 : 100)));
           if (steps) zoomAt(e.clientX, e.clientY, steps);
         }, { capture: true, passive: false });
         /* Будет ли нажатие сдвигом — по тем же правилам, что у OrbitControls:
@@ -2457,12 +2532,17 @@ var Figures = (function () {
 
       var clock = new THREE.Clock();
       loop(frame, function () {
-        var dt = clock.getDelta();
+        var dt = clock.getDelta(), moved = false;
         files.forEach(function (f) { if (f.mixer) f.mixer.update(dt); });
-        if (current) reshadow();
-        if (ctrl) ctrl.update();
-        if (exTick) exTick(Math.min(dt, 0.1));
-        render();
+        if (current) { reshadow(); moved = true; }          /* идёт сценарий — каждый кадр */
+        if (ctrl && ctrl.update()) moved = true;
+        if (exTick && exTick(Math.min(dt, 0.1))) moved = true;
+        if (zoomTick && zoomTick(Math.min(dt, 0.1))) moved = true;
+        /* кадр нужен — рисуем сейчас, а не в следующем кадре */
+        if (moved || drawQ) {
+          if (drawQ) { cancelAnimationFrame(drawQ); drawQ = 0; }
+          draw();
+        }
       });
 
       /* Размер берём у самого элемента, а не у окна: схема может смонтироваться,
@@ -2487,6 +2567,8 @@ var Figures = (function () {
 
       cleanup = function () {
         cleanup = null;
+        if (drawQ) { cancelAnimationFrame(drawQ); drawQ = 0; }
+        clearTimeout(tSharp);
         offs.forEach(function (off) { off(); });
         if (ro) ro.disconnect();
         files.forEach(function (f) {
