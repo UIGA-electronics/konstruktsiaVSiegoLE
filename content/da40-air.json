@@ -71,6 +71,12 @@
             "title": "Перегородка, короб-коллектор (передний лонжерон центроплана и внешняя нервюра), «шляпа», дуга безопасности, шпангоут багажного отсека",
             "match": "^firewall|^front outer rib lh|^top hat profile|^(front main bulkhead|baggage compartment frame|roll bar)( carbon caps| carbon tape)?( \\||$)",
             "opacity": 0.3
+          },
+          {
+            "src": "models/da40/da40-gear.glb",
+            "title": "Носовая стойка",
+            "match": "^nose (gear|wheel)",
+            "asBase": true
           }
         ],
         "extras": [

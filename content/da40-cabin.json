@@ -83,6 +83,12 @@
             "title": "Набор фюзеляжа",
             "match": "firewall|roll bar|main bulkhead|baggage compartment frame",
             "opacity": 0.4
+          },
+          {
+            "src": "models/da40/da40-gear.glb",
+            "title": "Носовая стойка",
+            "match": "^nose (gear|wheel)",
+            "asBase": true
           }
         ],
         "elements": [

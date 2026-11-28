@@ -54,20 +54,10 @@ I3 = Matrix.Identity(3)
 
 ref.open_source()
 R = ref.Ref()
-# датчик рычага POWER и тяга к нему — из исходника; провод датчика к EECU прокладывает electrical.py (ветвь жгута EECU
-# к блоку под креслом пилота, AMM 76-00): провод исходника шёл к перегородке, где блока нет
-KEEP = ('Engine power lever sensor (ECU reads the POWER lever)', 'POWER lever → power lever sensor (push rod)')
+# датчики рычага POWER, рычажок и тягу строит engine_controls.sensors (AMM 76-00 рис. 2): у исходника блок датчиков висел
+# позади пульта ни на чём, а его провод шёл к перегородке, где EECU нет; провода датчиков прокладывает electrical.py
 COL_I = lib.collection('DA40 Instrument equipment (AMM 22, 31-40, 34)')
 COL_R = lib.collection('DA40 Radio equipment (AMM 23, 25-60, 34-50)')
-for n in KEEP:                                    # датчик РУД — остаётся, переезжает в приборный слой
-    o = bpy.data.objects.get(n)
-    if o:
-        mw = o.matrix_world.copy()
-        o.parent = None                            # родитель остаётся в исходнике: без этого экспорт теряет подъём
-        o.matrix_world = mw
-        for c in list(o.users_collection):
-            c.objects.unlink(o)
-        COL_I.objects.link(o)
 ref.drop_collection('Avionics & antennas')
 ref.drop_collection('Electrical system')
 with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'replaced.json')) as f:
@@ -954,6 +944,7 @@ def build():
     # секция управления двигателем в центральном пульте (AMM 31-10 рис. 2) и рычаг POWER (76-00 рис. 2) — до всех трасс:
     # жгуты и кабели обходят её габарит и ход рычага (в RESERVED — не экспортируются)
     engine_controls.build(COL_I)
+    engine_controls.sensors(COL_I)
     engine_controls.envelope_mesh(RESERVED)
     engine_controls.sweep_mesh(RESERVED)
     refresh()

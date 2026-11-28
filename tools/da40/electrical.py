@@ -41,6 +41,7 @@ from mathutils import Matrix, Vector as V  # noqa: E402
 import lib  # noqa: E402
 import ref  # noqa: E402
 import cabin  # noqa: E402
+import engine_controls  # noqa: E402
 import stub  # noqa: E402
 from lib import Part, basis, box, cyl, fillet, hexa, p_clamp, ring_tube, screw, sweep  # noqa: E402
 
@@ -181,8 +182,9 @@ EECU_C, EECU_S = V((0.255, -0.185, -0.045)), V((0.17, 0.17, 0.06))
 # instrument panel»): на кронштейне у противопожарной перегородки слева от консоли, под каналом обдува стекла —
 # там, где их не видно из кабины; оси — поперёк. avionics.py: ECU_COCKPIT — ко второму подходит кабель данных GEA 71
 ECU_COCKPIT = (V((0.165, -1.12, 0.285)), V((0.165, -1.155, 0.285)))
-POWER_SENSOR = V((-0.085, -0.262, -0.054))      # задний торец датчиков положения рычага POWER (исходник: Engine power lever sensor):
-                                                 # у нижнего наружного угла — сзади к середине торца подходит карданный вал триммера
+# датчики Холла рычага POWER — на левой боковой пластине секции управления двигателем в центральном пульте (engine_controls.sensors,
+# AMM 76-00 2.D, рис. 2): концы хвостовиков разъёмов датчика ECU A (снаружи пластины) и ECU B (изнутри); провода подходят снизу
+POWER_SENSORS = engine_controls.sensor_ends()
 FUSE100 = V((0.20, -1.245, 0.08))               # предохранитель 100 А и датчик тока — моторный отсек, слева на перегородке
 GROMMET = {1: V((0.20, -1.195, -0.05))}         # проход кабелей генератора и регулятора сквозь перегородку
 # огнестойкий проход жгута EECU (экраны и фторопластовые трубки, AMM 76-00) — слева, рядом с блоком: справа у
@@ -748,10 +750,17 @@ def build():
                  relax=[(ENGINE_HARNESS_END, 0.04)])
     cable('Engine harness (EECU → firewall → sensors and injectors)', 'Жгут двигателя: EECU под креслом пилота — под полом — огнестойкий проход в перегородке — датчики, форсунки, клапаны',
           pts + pts2, 0.008, 'harness', 'AMM 76-00 2.B, 73-00')
-    pts = route(conns[1], (0, -1, 0), POWER_SENSOR, (0, -1, 0), 0.004, (-0.12, -0.45, -0.25), (0.40, -0.10, 0.05), stub=0.006, step=0.008,
-                relax=[(conns[1], 0.03), (POWER_SENSOR, 0.03)])
-    cable('EECU harness: power lever branch (→ power lever sensors)', 'Ветвь жгута EECU к двум датчикам Холла угла поворота рычага POWER на центральном пульте',
-          pts, 0.004, 'harness', 'AMM 76-00 2.B, рис. 2', lugs=False)
+    sa, sb = POWER_SENSORS
+    pts = route(conns[1], (0, -1, 0), sa, (0, 0, 1), 0.004, (-0.12, -0.62, -0.25), (0.40, -0.10, 0.05), stub=0.006, stub_b=0.012,
+                step=0.008, relax=[(conns[1], 0.03), (sa, 0.03)])
+    path = cable('EECU harness: power lever branch (→ power lever sensors)', 'Ветвь жгута EECU к двум датчикам Холла угла поворота рычага '
+                 'POWER на левой пластине секции управления двигателем в центральном пульте: по полу отсека под креслом пилота — в '
+                 'основание пульта и снизу к разъёму датчика ECU A', pts, 0.004, 'harness', 'AMM 76-00 2.B, 2.D, рис. 2', lugs=False)
+    q, t = lib.along(path, lib.path_len(path) - 0.05)
+    pts = route(q, t, sb, (0, 0, 1), 0.003, (-0.045, -0.62, -0.20), (0.15, -0.40, 0.0), stub=0.004, stub_b=0.010, step=0.005,
+                relax=[(q, 0.03), (sb, 0.03)])
+    cable('EECU harness: power lever branch, sensor B lead', 'Отвод ветви жгута EECU к разъёму второго датчика Холла рычага POWER — '
+          'канал ECU B', pts, 0.003, 'harness', 'AMM 76-00 2.D, рис. 2', lugs=False)
     A = [q + V((0.046, 0, 0)) for q in ECU_COCKPIT]          # наружные вилки — ветвь от EECU
     F = [q - V((0.046, 0, 0)) for q in ECU_COCKPIT]          # внутренние вилки — провода самолёта
     pts = route(conns[2], (0, -1, 0), A[0], (-1, 0, 0), 0.006, *seat, stub=0.006, step=0.012, relax=[(conns[2], 0.03), (A[0], 0.03)])

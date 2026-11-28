@@ -109,6 +109,12 @@
             "title": "Центроплан",
             "match": "main bulkhead|outer rib|centre section rear web|closing rib",
             "opacity": 0.55
+          },
+          {
+            "src": "models/da40/da40-gear.glb",
+            "title": "Носовая стойка",
+            "match": "^nose (gear|wheel)",
+            "asBase": true
           }
         ]
       }

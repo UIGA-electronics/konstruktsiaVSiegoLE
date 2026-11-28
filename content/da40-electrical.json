@@ -82,8 +82,8 @@
           },
           {
             "src": "models/da40/da40-instruments.glb",
-            "title": "Датчики рычага POWER и секция управления двигателем",
-            "match": "^engine power lever sensor|^engine control assembly",
+            "title": "Рычаг POWER, его датчики Холла и секция управления двигателем",
+            "match": "^engine power lever sensor|^engine control assembly|^power lever",
             "opacity": 0.55
           },
           {
@@ -139,6 +139,12 @@
             "title": "Кронштейны оперения — к ним молниеотвод",
             "match": "^(horizontal stabilizer front mounting bracket|trim actuator mounting bracket|rudder lower mounting bracket)",
             "opacity": 0.55
+          },
+          {
+            "src": "models/da40/da40-gear.glb",
+            "title": "Носовая стойка",
+            "match": "^nose (gear|wheel)",
+            "asBase": true
           }
         ],
         "elements": [

@@ -9,10 +9,11 @@ AMM 31-10 п. 3: секция управления двигателем — ка
 анкерными гайками для крышек пульта; задний крепится к узлу штурвальчика триммера руля высоты. На секции —
 рычаги обогрева и стояночного тормоза (впереди) и рычаг POWER. AMM 76-00 рис. 2: рычаг качается на болте-оси в
 боковых пластинах, по обе стороны рычага — пакеты фрикционных шайб и распорные втулки; тяга передаёт положение рычага
-двум датчикам Холла, от них сигнал идёт в EECU.
+двум датчикам Холла, от них сигнал идёт в EECU. Датчики крепятся двумя болтами к секции (снятие датчика, AMM 76-00
+стр. 201: снять крышку пульта и боковые лючки, опустить секцию до доступа к болтам датчика, ослабить винт рычажка на валу).
 
 В модели MSFS от рычага есть только рукоятка над прорезью пульта (ENGINE_Lever_Throttle_1, ось качания — в её начале
-координат, по оси X), тяга и блок датчиков (слой instruments). Секция — по месту в пульте MSFS: внутренние стенки
+координат, по оси X); блок датчиков исходника висел позади пульта ни на чём — датчики, рычажок и тягу строит sensors(). Секция — по месту в пульте MSFS: внутренние стенки
 пульта x +0,0446 / −0,0458, юбка прорези рычага x +0,0013 / −0,0025 (y −0,562…−0,405), крышка z 0,29 у рычагов
 обогрева и 0,145 у штурвальчика, пол z −0,11. Пластины — по обе стороны от рычагов обогрева и стояночного тормоза
 (x −0,029…+0,030), от рычагов обогрева (y −0,712) до рамы штурвальчика (y −0,377). Низ пластин — над полом пульта:
@@ -26,7 +27,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bmesh  # noqa: E402
 import bpy  # noqa: E402
-from mathutils import Vector as V  # noqa: E402
+from mathutils import Matrix, Vector as V  # noqa: E402
 from mathutils.geometry import tessellate_polygon  # noqa: E402
 
 import lib  # noqa: E402
@@ -47,6 +48,19 @@ OUTLINE = [(Y_F, Z_B), (-0.455, Z_B), (Y_R, 0.050), (Y_R, Z_TOP_R), (-0.470, Z_T
 HOLES = [[(-0.692, 0.000), (-0.692, 0.140), (-0.638, 0.140), (-0.608, 0.075)],          # облегчающие вырезы
          [(-0.665, -0.028), (-0.592, -0.028), (-0.522, 0.055), (-0.595, 0.055)]]
 LEVER_FWD, LEVER_AFT = math.radians(28.0), math.radians(26.5)      # ход рычага от вертикали: MAX вперёд, IDLE назад
+# Датчики Холла (AMM 76-00 2.D, рис. 2): два на общей оси поперёк пульта — на левой пластине позади нижнего облегчающего
+# выреза, ниже центрального кронштейна, впереди оси рычага; снаружи пластины — датчик канала ECU A, изнутри — ECU B. На валу
+# между пластинами — рычажок, от него тяга к нижнему плечу рычага под осью: тяга и рычажок — ниже полки пульта MSFS
+# (z 0,009 у оси рычага). От пластины до стенки пульта MSFS (x 0,0446) — 12 мм, поэтому корпуса плоские.
+S_Y, S_Z = -0.536, -0.012                 # ось датчиков
+S_HALF, S_T = 0.015, 0.008                # полуразмер корпуса в плоскости пластины, толщина корпуса
+S_EAR = 0.024                             # от оси до болтов крепления (продолговатые отверстия ушек)
+S_TAIL_Z = S_Z - S_HALF - 0.029           # низ хвостовиков разъёмов: сюда снизу подходят провода жгута EECU
+LUG = 0.025                               # нижнее плечо рычага POWER: от оси рычага до болта тяги
+CRANK_X = XC + 0.0136                     # срединная плоскость рычажка на валу датчиков
+X_WALL = 0.0446                           # внутренняя стенка пульта MSFS слева
+XA = XC + HALF + T_PL / 2 + 0.0061        # ось разъёма датчика ECU A (снаружи пластины)
+XB = XC + HALF - T_PL / 2 - 0.0049        # ось разъёма датчика ECU B (изнутри)
 
 M = {}
 
@@ -59,6 +73,8 @@ def mats():
         lever=lib.mat('DA40 power lever (black anodised)', (0.08, 0.08, 0.09), 0.6, 0.4, ru='алюминий, чёрное анодирование'),
         steel=lib.mat('DA40 stainless steel', (0.62, 0.63, 0.65), 1.0, 0.28, ru='нержавеющая сталь'),
         fric=lib.mat('DA40 friction washers (PTFE)', (0.86, 0.86, 0.82), 0.0, 0.5, ru='фрикционные шайбы, фторопласт'),
+        sensor=lib.mat('DA40 Hall sensor housing (black)', (0.045, 0.045, 0.05), 0.2, 0.45, ru='корпус датчика, чёрный пластик'),
+        conn=lib.mat('DA40 sensor connector (grey)', (0.36, 0.37, 0.39), 0.1, 0.5, ru='разъём, пластик'),
     )
     return M
 
@@ -228,8 +244,8 @@ def build(col, doc='AMM 31-10 рис. 2'):
     out.append(p.done())
     # ── рычаг POWER: плечо от ступицы на оси до рукоятки MSFS ──
     p = P('Power lever arm (POWER)', 'Рычаг управления двигателем POWER: плоское плечо от ступицы на оси в боковых пластинах сквозь '
-          'прорезь крышки пульта до рукоятки; у рукоятки к плечу крепится тяга к датчикам Холла. Вперёд — MAX, назад — IDLE',
-          'lever', 'AMM 76-00 рис. 2')
+          'прорезь крышки пульта до рукоятки; под осью — короткое нижнее плечо, к нему крепится тяга к датчикам Холла. '
+          'Вперёд — MAX, назад — IDLE', 'lever', 'AMM 76-00 рис. 2')
     d = knob - pv
     Lr = d.length
     R = lib.basis(d.normalized(), up=V((1, 0, 0)))       # x' — ширина (в плоскости y-z), y' — толщина (по x)
@@ -237,9 +253,103 @@ def build(col, doc='AMM 31-10 рис. 2'):
     s1 = 0.58                                            # широкая часть — ниже юбки прорези (её низ z ≈ 0,09)
     box(p, pv + d * (s1 / 2), (0.014, 0.0055, Lr * s1), R, 0, bevel=0.0008)
     box(p, pv + d * ((s1 + 1.0) / 2), (0.007, 0.0030, Lr * (1 - s1)), R, 0, bevel=0.0004)   # в юбке прорези — 3 мм
+    dn = -d.normalized()                                 # нижнее плечо под осью: на конце — болт наконечника тяги к датчикам
+    box(p, pv + dn * (LUG / 2), (0.010, 0.0055, LUG), R, 0, bevel=0.0008)
+    cyl(p, pv + dn * LUG - V((0.00275, 0, 0)), pv + dn * LUG + V((0.00275, 0, 0)), 0.0050, 0, segs=18)
     out.append(p.done())
     print(f'ENGINE_SECTION pivot {tuple(round(c, 4) for c in pv)} knob {tuple(round(c, 4) for c in knob)} '
           f'plates x {xl:+.4f} / {xr:+.4f}, y {Y_F}…{Y_R}, z {Z_B}…{Z_TOP_F}')
+    return out
+
+
+def lug_pin():
+    """Ось болта тяги на нижнем плече рычага POWER."""
+    pv, knob = pivot()
+    return pv - (knob - pv).normalized() * LUG
+
+
+def sensor_ends():
+    """Концы хвостовиков разъёмов датчиков ECU A и ECU B — сюда снизу подходят провода жгута EECU (electrical.py)."""
+    return [V((XA, S_Y, S_TAIL_Z)), V((XB, S_Y, S_TAIL_Z))]
+
+
+def sensors(col, doc='AMM 76-00 2.D, рис. 2; стр. 201'):
+    """Датчики Холла рычага POWER на левой боковой пластине, рычажок на их валу и тяга к нижнему плечу рычага."""
+    m = mats()
+    xo, xi = XC + HALF + T_PL / 2, XC + HALF - T_PL / 2     # наружная и внутренняя грани левой пластины
+    I3 = Matrix.Identity(3)
+
+    def c(x):
+        return V((x, S_Y, S_Z))
+
+    def P(name, ru, mat):
+        return Part(name, ru, m[mat], col, True, doc)
+
+    def housing(p, x0, x1, xconn, outer):
+        """Корпус между x0 (у пластины) и x1: тело, ушки с продолговатыми отверстиями, крышка вала, разъём снизу."""
+        s = 1 if x1 > x0 else -1
+        box(p, c((x0 + x1) / 2), (abs(x1 - x0), 2 * S_HALF, 2 * S_HALF), I3, 0, bevel=0.003)
+        y_in, y_out = S_HALF - 0.002, S_EAR + 0.006
+        for sy in (-1, 1):
+            box(p, V((x0 + s * 0.001, S_Y + sy * (y_in + y_out) / 2, S_Z)), (0.002, y_out - y_in, 0.012), I3, 0, bevel=0.0006)
+        if outer:
+            cyl(p, c(x1), c(x1 + s * 0.001), 0.0085, 0, segs=24)
+        zb = S_Z - S_HALF
+        box(p, V((xconn, S_Y, zb - 0.005)), (0.009, 0.012, 0.010), I3, p.m(m['conn']), bevel=0.0008)              # колодка
+        cyl(p, V((xconn, S_Y, zb - 0.010)), V((xconn, S_Y, zb - 0.022)), 0.0045, p.m(m['conn']), segs=16)          # вилка
+        cyl(p, V((xconn, S_Y, zb - 0.022)), V((xconn, S_Y, S_TAIL_Z)), 0.0034, p.m(m['lever']), r1=0.0026, segs=12)   # хвостовик
+
+    out = []
+    p = P('Engine power lever sensor A (ECU A)', 'Датчик Холла угла поворота рычага POWER для канала ECU A: снаружи на левой '
+          'боковой пластине секции управления двигателем в центральном пульте; по его сигналу EECU задаёт мощность двигателя и '
+          'обороты винта', 'sensor')
+    housing(p, xo, xo + S_T, XA, True)
+    out.append(p.done())
+    p = P('Engine power lever sensor B (ECU B)', 'Второй датчик Холла рычага POWER — для канала ECU B: на том же валу с внутренней '
+          'стороны пластины. Две отдельные независимые системы: двигателем можно управлять по любой из них', 'sensor')
+    housing(p, xi, xi - S_T, XB, False)
+    out.append(p.done())
+    p = P('Engine power lever sensor mounting bolts', 'Два болта крепления датчиков к пластине секции — сквозь продолговатые '
+          'отверстия ушек корпусов: поворотом датчиков в отверстиях выставляют их угол при регулировке рычага POWER', 'steel')
+    for sy in (-1, 1):
+        y = S_Y + sy * S_EAR
+
+        def q(x):
+            return V((x, y, S_Z))
+        hexa(p, q(xo + 0.002), q(xo + 0.0048), 0.007, 0)                 # головка на ушке наружного датчика
+        cyl(p, q(xo + 0.002), q(xi - 0.0058), 0.0018, 0, segs=10)         # стержень сквозь ушки и пластину
+        hexa(p, q(xi - 0.002), q(xi - 0.0048), 0.007, 0)                  # гайка на ушке внутреннего
+    out.append(p.done())
+    L = lug_pin()
+    pin = V((CRANK_X, S_Y + 0.008, L.z))                                  # палец рычажка — на высоте болта нижнего плеча
+    p = P('Engine power lever sensor crank', 'Вал датчиков с рычажком: ступица зажата на валу винтом под шестигранник, к шаровому '
+          'пальцу рычажка подходит тяга от рычага POWER', 'steel')
+    cyl(p, c(xi - S_T + 0.001), c(CRANK_X - 0.0015), 0.0030, 0, segs=14)                 # вал
+    cyl(p, c(CRANK_X + 0.0015), c(CRANK_X - 0.0015), 0.0062, 0, segs=20)                # ступица
+    d = pin - c(CRANK_X)
+    box(p, c(CRANK_X) + d / 2, (0.008, 0.003, d.length), lib.basis(d.normalized(), up=V((1, 0, 0))), 0, bevel=0.0006)
+    cyl(p, pin + V((0.0015, 0, 0)), pin - V((0.0015, 0, 0)), 0.0045, 0, segs=16)          # бобышка пальца
+    cyl(p, pin - V((0.0015, 0, 0)), pin - V((0.0060, 0, 0)), 0.0020, 0, segs=10)          # палец
+    lib.sphere(p, pin - V((0.0040, 0, 0)), 0.0032, 0, segs=12, rings=6)                  # шаровая головка
+    cyl(p, c(CRANK_X) + V((0, 0.0055, 0)), c(CRANK_X) + V((0, 0.0085, 0)), 0.0021, 0, segs=10)   # стяжной винт ступицы
+    out.append(p.done())
+    p = P('POWER lever → power lever sensor (push rod)', 'Тяга от нижнего плеча рычага POWER к рычажку на валу датчиков Холла: '
+          'регулируемой длины, с наконечниками и контргайками. Рычаг настраивают углом установки датчиков в продолговатых '
+          'отверстиях и длиной тяги', 'steel')
+    a = pin - V((0.0040, 0, 0))                                           # наконечник на шаровом пальце рычажка
+    b = V((XC + 0.00275 + 0.0021, L.y, L.z))                              # наконечник-ушко на болте нижнего плеча
+    lib.ring_tube(p, a, (1, 0, 0), 0.0056, 0.0033, 0.0042, 0, segs=18)
+    lib.ring_tube(p, b, (1, 0, 0), 0.0056, 0.0021, 0.0042, 0, segs=18)
+    u = (b - a).normalized()
+    cyl(p, a + u * 0.0050, b - u * 0.0050, 0.0021, 0, segs=12)
+    for e, sg in ((a, 1), (b, -1)):
+        hexa(p, e + u * sg * 0.0068, e + u * sg * 0.0098, 0.0055, 0)    # контргайки
+    hexa(p, V((XC - 0.00275, L.y, L.z)), V((XC - 0.00275 - 0.0028, L.y, L.z)), 0.0060, 0)    # болт нижнего плеча с гайкой
+    cyl(p, V((XC - 0.00275, L.y, L.z)), V((b.x + 0.0047, L.y, L.z)), 0.0019, 0, segs=10)
+    hexa(p, V((b.x + 0.0021, L.y, L.z)), V((b.x + 0.0047, L.y, L.z)), 0.0060, 0)
+    out.append(p.done())
+    print(f'POWER_SENSORS axis y {S_Y} z {S_Z}, ends {[tuple(round(c_, 4) for c_ in e) for e in sensor_ends()]}, '
+          f'lug {tuple(round(c_, 4) for c_ in L)}, crank r {d.length:.4f}')
     return out
 
 
@@ -273,10 +383,16 @@ def sweep_mesh(col=None, name='Power lever travel (obstacle)', grow=0.002):
 
 ENVELOPE = [(Y_F, Z_B), (-0.455, Z_B), (Y_R, 0.050), (Y_R, Z_TOP_R), (-0.625, Z_TOP_F), (Y_F, Z_TOP_F)]
 ENV_X = (XC - HALF - T_PL / 2, XC + HALF + T_PL / 2)
+# датчики Холла (sensors): корпус снаружи левой пластины (по наружный край разъёма — дальше, за стенкой пульта, идёт главный
+# жгут электросистемы, ему нужен зазор) и разъём внутреннего датчика под пластинами
+SENSOR_BOXES = [((XC + HALF + T_PL / 2, S_Y - S_EAR - 0.008, S_TAIL_Z + 0.004), (XA + 0.0046, S_Y + S_EAR + 0.008, S_Z + S_HALF + 0.003)),
+                ((XB - 0.006, S_Y - 0.008, S_TAIL_Z + 0.004), (XC + HALF - T_PL / 2, S_Y + 0.008, Z_B + 0.001))]
 
 
 def in_envelope(q):
-    """Точка внутри габарита секции (между наружными гранями пластин, в контуре пластин без понижения)."""
+    """Точка внутри габарита секции (между наружными гранями пластин, в контуре пластин без понижения) или датчиков."""
+    if any(lo[0] <= q.x <= hi[0] and lo[1] <= q.y <= hi[1] and lo[2] <= q.z <= hi[2] for lo, hi in SENSOR_BOXES):
+        return True
     if not (ENV_X[0] <= q.x <= ENV_X[1]):
         return False
     y, z = q.y, q.z
@@ -298,6 +414,8 @@ def envelope_mesh(col=None, name='Engine control assembly envelope (obstacle)'):
     for i in range(len(a)):
         j = (i + 1) % len(a)
         bm.faces.new((a[i], a[j], b[j], b[i]))
+    for lo, hi in SENSOR_BOXES:
+        bmesh.ops.create_cube(bm, size=1.0, matrix=Matrix.LocRotScale((V(lo) + V(hi)) / 2, None, V(hi) - V(lo)))
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
@@ -313,6 +431,7 @@ if __name__ == '__main__':
     Rf = ref.Ref()
     COL = lib.collection('DA40 Engine control assembly (AMM 31-10)')
     build(COL)
+    sensors(COL)
     size = ref.export(COL, OUT, Rf.lift)
     with open(os.path.splitext(OUT)[0] + '.labels.json', 'w') as fh:
         json.dump({'labels': lib.LABELS, 'materials': lib.MAT_RU}, fh, ensure_ascii=False, indent=1)

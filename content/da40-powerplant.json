@@ -88,6 +88,12 @@
             "title": "Перегородка",
             "match": "^firewall|engine mount attachment",
             "opacity": 0.45
+          },
+          {
+            "src": "models/da40/da40-gear.glb",
+            "title": "Носовая стойка",
+            "match": "^nose (gear|wheel)",
+            "asBase": true
           }
         ],
         "elements": [

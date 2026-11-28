@@ -80,6 +80,12 @@
             "src": "models/da40/da40-instruments.glb",
             "title": "Блок GEA 71 на полке за приборной доской",
             "match": "^gea 71 (engine|mounting rack)"
+          },
+          {
+            "src": "models/da40/da40-gear.glb",
+            "title": "Носовая стойка",
+            "match": "^nose (gear|wheel)",
+            "asBase": true
           }
         ],
         "elements": [

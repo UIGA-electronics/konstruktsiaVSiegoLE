@@ -1103,22 +1103,29 @@ var Figures = (function () {
       var keepWith = (opts.shellKeepWith || []).map(function (r) {
         return { re: new RegExp(r.match, 'i'), srcs: r.with || [] };
       });
+      /* слой показан целиком; показанный частично (моторама из двигателя) не в счёт */
+      function fullOn(src) {
+        return files.some(function (f) {
+          return f.src === src && f.on && (f.role !== 'extra' || !!f.scene) &&
+            !((f.role === 'context' || f.role === 'system') && f.match);
+        });
+      }
       function keptShown(o) {
         if (!keepWith.length || !o.__file || o.__file.role !== 'base') return true;
         var km = Array.isArray(o.material) ? o.material[0] : o.material;
         var mn = (km && (km.__baseName || km.name)) || '';
         for (var i = 0; i < keepWith.length; i++) {
           if (!keepWith[i].re.test(mn)) continue;
-          return keepWith[i].srcs.some(function (s) {
-            /* соседний слой, показанный частично (моторама из двигателя), не в счёт */
-            return files.some(function (f) {
-              return f.src === s && f.on && (f.role !== 'extra' || !!f.scene) &&
-                !((f.role === 'context' || f.role === 'system') && f.match);
-            });
-          });
+          return keepWith[i].srcs.some(fullOn);
         }
         return true;
       }
+      /* opts.seeThrough — детали, полупрозрачные только на этой странице: листы кронштейна
+         носовой стойки на странице шасси показывают пакет внутри, на остальных они сплошные.
+         [{ match: 'по имени', opacity: 0.3 }] */
+      var seeThrough = (opts.seeThrough || []).map(function (r) {
+        return { re: new RegExp(r.match, 'i'), opacity: r.opacity != null ? r.opacity : 0.3 };
+      });
       function isShellMesh(o) {
         if (o.__shell != null) return o.__shell;
         if (keepRe && o.__file && o.__file.role === 'base') {
@@ -1172,9 +1179,11 @@ var Figures = (function () {
           match: d.match ? new RegExp(d.match, 'i') : null });
       });
       ctxDefs.forEach(function (d) {
+        /* asBase — соседние детали, которые ведут себя как основа: носовая стойка из слоя узлов
+           шасси стоит на каждой странице, как колёса, и без обшивки уходит вместе с ними */
         files.push({ src: d.src, role: 'context', on: true, title: d.title, plain: true,
           match: d.match ? new RegExp(d.match, 'i') : null,
-          opacity: d.opacity != null ? d.opacity : null });
+          opacity: d.opacity != null ? d.opacity : null, asBase: !!d.asBase });
       });
       layerDefs.forEach(function (d) {
         var on = !!d.on && !(LITE && d.lite === false), members = [];
@@ -1244,6 +1253,9 @@ var Figures = (function () {
             quietRe.test(o.material.__baseName || o.material.name || ''));
           o.__op = o.material && o.material.opacity != null ? o.material.opacity : 1;
           o.__tr = !!(o.material && o.material.transparent);
+          for (var si = 0; si < seeThrough.length; si++) {
+            if (o.material && seeThrough[si].re.test(nameOf(o))) { o.__op = seeThrough[si].opacity; o.__tr = true; break; }
+          }
           o.__em = o.material && o.material.emissive ? o.material.emissive.getHex() : null;
           o.__col = o.material && o.material.color ? o.material.color.getHex() : null;
           o.__ei = o.material && o.material.emissiveIntensity != null
@@ -1345,11 +1357,12 @@ var Figures = (function () {
             o.material.depthWrite = false;
           }
         });
-        if (keepWith.length) {
-          parts.forEach(function (o) {
-            if (o.__file && o.__file.role === 'base') o.visible = lv.o > 0 || keptShown(o);
-          });
-        }
+        parts.forEach(function (o) {
+          var f = o.__file;
+          if (!f) return;
+          if (f.role === 'base') { if (keepWith.length) o.visible = lv.o > 0 || keptShown(o); }
+          else if (f.asBase) o.visible = lv.o > 0 || fullOn(f.src);
+        });
         reshadow();
       }
       /* «Обшивка» и её прозрачность отдельной цифрой: кнопка-переключатель по кругу */

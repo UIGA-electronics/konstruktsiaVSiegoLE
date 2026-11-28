@@ -58,6 +58,12 @@
         "shellLevel": 2,
         "tall": true,
         "glow": "on",
+        "seeThrough": [
+          {
+            "match": "^nose gear elastomer pack bracket( \\||$)",
+            "opacity": 0.3
+          }
+        ],
         "system": [
           {
             "src": "models/da40/da40-gear.glb",
