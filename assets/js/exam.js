@@ -27,7 +27,16 @@ window.Exam = (function () {
   const LIB_SRI = 'sha384-dl/4LkSyQ4uEucc48NM6VDZLAjLLq9yMzZ5JLXumBq7Ld33XBof73hseOqPhO89+';
   const TEMP = 'kile-auth-temp';            /* «чужой компьютер»: вход только до закрытия браузера */
   const LET = 'АБВГДЕ';
-  const ROLE = { admin: 'разработчик', teacher: 'преподаватель', student: 'студент' };
+  const ROLE = { admin: 'главный администратор', teacher: 'преподаватель', assistant: 'помощник', student: 'студент' };
+  /* что может каждая роль — для памятки в «Людях» и подтверждений; правила проверяет база (schema.sql) */
+  const ROLE_DO = {
+    admin: 'может всё: тесты, ведомость, люди и роли. С сайта его нельзя ни понизить, ни удалить — только в базе Supabase.',
+    teacher: 'тесты (в том числе удалить), ведомость, ещё одна попытка студенту, новые пароли студентам и помощникам; назначает и снимает помощников.',
+    assistant: 'открывает и закрывает тесты, создаёт и правит вопросы, смотрит ведомость. Удалить тест или результат, выдать пароль или ещё одну попытку не может.',
+    student: 'сдаёт открытые тесты и видит свои результаты.'
+  };
+  /* кого какую роль можно дать: главный администратор — до преподавателя, преподаватель — только помощника */
+  const ROLES_BY = { admin: ['student', 'assistant', 'teacher'], teacher: ['student', 'assistant'] };
   const HOW = { submit: 'сдал(а) сам(а)', timeout: 'вышло время', closed: 'тест закрыли' };
   const LEAD = 'Тесты по курсу «Конструкция и лётная эксплуатация воздушных судов» — по главам методички ' +
     'М.&nbsp;Н.&nbsp;Морозова, в том же порядке. Тест открывает преподаватель.';
@@ -315,8 +324,11 @@ window.Exam = (function () {
       me.mfa = me.factors.length > 0;
     } catch (e) { me.factors = []; me.mfa = false; }
   }
-  const isStaff = () => !!me && (me.role === 'admin' || me.role === 'teacher');
+  const isStaff = () => !!me && (me.role === 'admin' || me.role === 'teacher' || me.role === 'assistant');
+  const isTeacher = () => !!me && (me.role === 'admin' || me.role === 'teacher');     /* преподаватель или главный */
   const isAdmin = () => !!me && me.role === 'admin';
+  /* можно ли мне менять этого человека (роль, пароль, код): не себя, не главного и только ниже себя */
+  const canManage = p => !!me && p.id !== me.id && p.role !== 'admin' && (ROLES_BY[me.role] || []).indexOf(p.role) >= 0;
 
   async function signOut(scope) {
     try { await sb.auth.signOut({ scope: scope || 'local' }); } catch (e) {}
@@ -482,8 +494,8 @@ window.Exam = (function () {
         '<p class="ex-msg" role="alert"></p>' +
         '<button class="ex-btn is-primary is-big is-wide" type="submit">Подтвердить</button>' +
         '<button class="ex-btn is-ghost is-wide" type="button" data-out>' + I.out + 'Выйти</button>' +
-        '<p class="ex-hint">Потеряли телефон? Попросите разработчика сбросить защиту: кабинет → «Люди». ' +
-        'Разработчик, потерявший телефон, сбрасывает её в панели Supabase.</p>' +
+        '<p class="ex-hint">Потеряли телефон? Студенту и помощнику защиту сбрасывает преподаватель, преподавателю — главный администратор: кабинет → «Люди». ' +
+        'Главный администратор сбрасывает свою в панели Supabase.</p>' +
       '</form>';
     f.col.appendChild(card);
     const form = card.querySelector('form'), msg = form.querySelector('.ex-msg'), btn = form.querySelector('[type=submit]');
@@ -1059,12 +1071,17 @@ window.Exam = (function () {
         '<a class="ex-btn is-primary" href="#exam-me">Включить</a>');
       f.col.appendChild(b);
     }
+    if (me.role === 'assistant' && tab === 'tests') {
+      f.col.appendChild(el('div', 'ex-callout is-staff', I.info + '<div><b>Вы — помощник преподавателя.</b> ' +
+        'Можно открывать и закрывать тесты, создавать и править вопросы, смотреть ведомость. ' +
+        'Удалить тест или результат, выдать новый пароль или ещё одну попытку может преподаватель.</div>'));
+    }
     const tabs = [
       ['tests', '#staff', I.list, 'Тесты', 'открыть, закрыть, вопросы'],
-      ['sheet', '#staff-v', I.table, 'Ведомость', 'оценки студентов'],
-      ['people', '#staff-p', I.users, 'Люди', isAdmin() ? 'пароли и роли' : 'новые пароли'],
-      ['me', '#exam-me', I.shield, 'Мой вход', 'пароль и код с телефона']
+      ['sheet', '#staff-v', I.table, 'Ведомость', 'оценки студентов']
     ];
+    if (isTeacher()) tabs.push(['people', '#staff-p', I.users, 'Люди', isAdmin() ? 'роли и пароли' : 'помощники и пароли']);
+    tabs.push(['me', '#exam-me', I.shield, 'Мой вход', 'пароль и код с телефона']);
     const nav = el('nav', 'ex-tabs');
     nav.setAttribute('aria-label', 'Разделы кабинета');
     nav.innerHTML = tabs.map(t => '<a href="' + t[1] + '"' + (t[0] === tab ? ' aria-current="page" class="is-on"' : '') + '>' + t[2] +
@@ -1272,7 +1289,7 @@ window.Exam = (function () {
       '<p class="ex-hint">Если «вопросов в попытке» меньше, чем вопросов в тесте, каждому студенту достанется свой случайный набор.</p>' +
       '<p class="ex-msg" role="alert"></p>' +
       '<div class="ex-acts"><button class="ex-btn is-primary" type="submit">' + I.check + 'Сохранить настройки</button>' +
-      '<button class="ex-btn is-ghost is-danger-text" type="button" data-del>' + I.trash + 'Удалить тест</button></div></form>';
+      (isTeacher() ? '<button class="ex-btn is-ghost is-danger-text" type="button" data-del>' + I.trash + 'Удалить тест</button>' : '') + '</div></form>';
     const sf = set.querySelector('form');
     ['title', 'topic', 'description', 'time_limit_min', 'max_attempts', 'questions_per_attempt', 'pass_percent', 'sort'].forEach(k => { sf[k].value = t[k] == null ? '' : t[k]; });
     sf.shuffle.checked = !!t.shuffle;
@@ -1297,7 +1314,8 @@ window.Exam = (function () {
       } catch (err) { sayIn(msg, errText(err), true); }
       busy(btn, false);
     });
-    sf.querySelector('[data-del]').addEventListener('click', async () => {
+    const delTest = sf.querySelector('[data-del]');
+    if (delTest) delTest.addEventListener('click', async () => {
       const typed = await dialog({ title: 'Удалить тест?', html: 'Удалятся тест «' + esc(t.title) + '», все его вопросы и <b>все результаты студентов</b>. Отменить нельзя.',
         input: { label: 'Чтобы подтвердить, напишите слово УДАЛИТЬ', max: 20 },
         actions: [{ label: 'Отмена', value: null }, { label: 'Удалить навсегда', value: true, kind: 'danger' }] });
@@ -1522,7 +1540,8 @@ window.Exam = (function () {
   function viewSheet(testId) {
     const my = gen;
     const f = staffFrame('sheet', { title: 'Ведомость', crumbs: [['#exam', 'Зачёт'], ['#staff', 'Кабинет']],
-      lead: 'Лучший результат каждого студента по каждому тесту. Щёлкните оценку — увидите все попытки, разбор и кнопку «ещё одна попытка».' });
+      lead: 'Лучший результат каждого студента по каждому тесту. Щёлкните оценку — увидите все попытки и разбор' +
+        (isTeacher() ? ', там же кнопка «ещё одна попытка».' : '.') });
     const col = f.col;
     const bar = el('div', 'ex-filters');
     const box = el('div', 'ex-table ex-sheet', '<p class="ex-loading">Загружаю результаты…</p>');
@@ -1641,11 +1660,12 @@ window.Exam = (function () {
             (a.finished_at ? '<b class="' + (pct(a.score, a.total) >= t.pass_percent ? 'ex-ok-t' : 'ex-bad-t') + '">' + a.score + ' из ' + a.total + '</b> (' + pct(a.score, a.total) + ' %)' : 'идёт сейчас') +
             '</td><td>' + (a.finished_at ? esc(HOW[a.finished_how] || '—') : '—') + '</td><td class="ex-mini-acts">' +
             (a.finished_at ? '<a class="ex-btn is-ghost is-small" href="#exam-r' + a.id + '">' + I.eye + 'Разбор</a>' : '') +
-            '<button class="ex-btn is-ghost is-small is-danger-text" type="button" data-del="' + a.id + '">' + I.trash + 'Удалить</button></td></tr>').join('') + '</tbody></table>'
+            (isTeacher() ? '<button class="ex-btn is-ghost is-small is-danger-text" type="button" data-del="' + a.id + '">' + I.trash + 'Удалить</button>' : '') + '</td></tr>').join('') + '</tbody></table>'
         : '<p>Попыток пока нет.</p>') +
         (t.max_attempts
           ? '<p class="ex-hint">Попыток по настройке теста: ' + t.max_attempts + (extra ? ', дополнительно выдано: ' + extra : '') + '. Использовано: ' + c.mine.length + '.</p>' +
-            '<button class="ex-btn is-primary" type="button" data-more>' + I.plus + 'Дать ещё одну попытку</button>'
+            (isTeacher() ? '<button class="ex-btn is-primary" type="button" data-more>' + I.plus + 'Дать ещё одну попытку</button>'
+              : '<p class="ex-hint">Ещё одну попытку даёт преподаватель.</p>')
           : '<p class="ex-hint">У этого теста число попыток не ограничено.</p>');
       const pr = dialog({ title: (p.full_name || p.email) + ' — ' + t.title, node, wide: true, actions: [{ label: 'Закрыть', value: null, kind: 'primary' }] });
       node.addEventListener('click', async e => {
@@ -1706,17 +1726,26 @@ window.Exam = (function () {
     const my = gen;
     const f = staffFrame('people', { title: 'Люди', crumbs: [['#exam', 'Зачёт'], ['#staff', 'Кабинет']],
       lead: isAdmin()
-        ? 'Как дать права: человек сам регистрируется на странице «Зачёт» → найдите его здесь → выберите роль. Убедитесь, что почта — его.'
-        : 'Студент забыл пароль — нажмите «Новый пароль» и продиктуйте его. Роли меняют разработчики.' });
+        ? 'Как дать права: человек сам регистрируется на странице «Зачёт» → найдите его здесь → выберите роль. Проверьте, что почта — его.'
+        : 'Помощника назначаете вы: человек регистрируется на странице «Зачёт» → найдите его здесь → роль «помощник». Забыл пароль — «Новый пароль».' });
     const col = f.col;
+    /* памятка: кто что может */
+    const who = el('details', 'ex-roles');
+    who.innerHTML = '<summary>' + I.info + '<span>Кто что может</span></summary><dl>' +
+      ['admin', 'teacher', 'assistant', 'student'].map(r => '<div><dt><span class="ex-role is-' + r + '">' + ROLE[r] + '</span></dt><dd>' + ROLE_DO[r] + '</dd></div>').join('') +
+      '</dl><p class="ex-hint">' + (isAdmin()
+        ? 'Вы можете назначать студентов, помощников и преподавателей. Главных администраторов назначают только в базе.'
+        : 'Вы можете назначать и снимать помощников, выдавать им и студентам новые пароли.') + '</p>';
+    col.appendChild(who);
     const bar = el('div', 'ex-filters');
     bar.innerHTML = '<label class="ex-field"><span>Поиск</span><input type="search" data-q placeholder="фамилия, почта или группа"></label>' +
-      '<label class="ex-field"><span>Кто</span><select data-r><option value="">все</option><option value="student">студенты</option><option value="staff">преподаватели и разработчики</option></select></label>' +
+      '<label class="ex-field"><span>Кто</span><select data-r><option value="">все</option><option value="student">студенты</option><option value="staff">сотрудники и помощники</option></select></label>' +
       '<span class="ex-filters-acts"><span class="ex-upd"></span></span>';
     const box = el('div', 'ex-table', '<p class="ex-loading">Загружаю…</p>');
     col.appendChild(bar);
     col.appendChild(box);
-    col.appendChild(el('p', 'ex-hint', 'Удалить аккаунт целиком можно только в панели Supabase: Authentication → Users. Вместе с аккаунтом удаляются его результаты.'));
+    col.appendChild(el('p', 'ex-hint', 'Главных администраторов с сайта не понизить и не удалить — ни вам, ни кому-то ещё. ' +
+      'Удалить аккаунт целиком можно только в панели Supabase: Authentication → Users. Вместе с аккаунтом удаляются его результаты.'));
     let people = [];
     async function load() {
       try {
@@ -1737,12 +1766,13 @@ window.Exam = (function () {
       if (!list.length) { box.innerHTML = '<div class="ex-empty"><b>Никого не нашлось.</b></div>'; return; }
       box.innerHTML = '<table><thead><tr><th>Кто</th><th>Группа</th><th>Почта</th><th>Роль</th><th>Код с телефона</th><th>Входил(а)</th><th></th></tr></thead><tbody>' +
         list.map(p => {
-          const self = p.id === me.id;
-          const role = isAdmin() && !self
-            ? '<select data-role="' + esc(p.id) + '" aria-label="Роль">' + ['student', 'teacher', 'admin'].map(x => '<option value="' + x + '"' + (x === p.role ? ' selected' : '') + '>' + ROLE[x] + '</option>').join('') + '</select>'
-            : '<span class="ex-role is-' + p.role + '">' + ROLE[p.role] + (self ? ' (вы)' : '') + '</span>';
-          const acts = (p.role === 'student' ? '<button class="ex-btn is-ghost is-small" type="button" data-pw="' + esc(p.id) + '">' + I.key + 'Новый пароль</button>' : '') +
-            (isAdmin() && !self && p.role !== 'student' && p.mfa ? '<button class="ex-btn is-ghost is-small" type="button" data-mfa="' + esc(p.id) + '">' + I.shield + 'Сбросить код</button>' : '');
+          const self = p.id === me.id, can = canManage(p);
+          const role = can
+            ? '<select data-role="' + esc(p.id) + '" aria-label="Роль">' + ROLES_BY[me.role].map(x => '<option value="' + x + '"' + (x === p.role ? ' selected' : '') + '>' + ROLE[x] + '</option>').join('') + '</select>'
+            : '<span class="ex-role is-' + esc(p.role) + '"' + (p.role === 'admin' ? ' title="Главного администратора с сайта не понизить и не удалить"' : '') + '>' +
+              (p.role === 'admin' ? I.lock : '') + (ROLE[p.role] || esc(p.role)) + (self ? ' (вы)' : '') + '</span>';
+          const acts = (can ? '<button class="ex-btn is-ghost is-small" type="button" data-pw="' + esc(p.id) + '">' + I.key + 'Новый пароль</button>' : '') +
+            (can && p.mfa ? '<button class="ex-btn is-ghost is-small" type="button" data-mfa="' + esc(p.id) + '">' + I.shield + 'Сбросить код</button>' : '');
           return '<tr><td><b>' + esc(p.full_name || '—') + '</b></td><td>' + esc(p.group_name) + '</td><td>' + esc(p.email) + '</td><td>' + role + '</td>' +
             '<td>' + (p.role === 'student' ? '<span class="ex-dim">—</span>' : p.mfa ? '<span class="ex-ok-t">' + I.check + 'включена</span>' : '<span class="ex-bad-t">нет</span>') + '</td>' +
             '<td>' + ago(p.last_sign_in_at) + '</td><td class="ex-mini-acts">' + acts + '</td></tr>';
@@ -1754,10 +1784,10 @@ window.Exam = (function () {
       if (!s) return;
       const p = people.find(x => x.id === s.dataset.role);
       const role = s.value;
-      const warn = role === 'admin' ? 'Разработчик может всё, включая роли других. Давайте эту роль только тем, кто делает сайт.'
-        : role === 'teacher' ? 'Преподаватель открывает и закрывает тесты, правит вопросы, видит ведомость и выдаёт студентам новые пароли.'
+      const warn = role === 'teacher' ? 'Преподаватель ' + ROLE_DO.teacher
+        : role === 'assistant' ? 'Помощник ' + ROLE_DO.assistant + ' Он видит вопросы с правильными ответами — назначайте того, кому доверяете.'
         : 'Человек станет студентом и потеряет доступ к кабинету.';
-      if (!(await ask('Сделать «' + ROLE[role] + '»?', '<b>' + esc(p.full_name || p.email) + '</b> (' + esc(p.email) + ')<br>' + warn, 'Да, изменить роль', role === 'admin'))) { s.value = p.role; return; }
+      if (!(await ask('Сделать «' + ROLE[role] + '»?', '<b>' + esc(p.full_name || p.email) + '</b> (' + esc(p.email) + ')<br>' + warn, 'Да, изменить роль', role === 'teacher'))) { s.value = p.role; return; }
       try {
         must(await sb.rpc('exam_set_role', { p_user: p.id, p_role: role }));
         p.role = role;
@@ -1769,12 +1799,12 @@ window.Exam = (function () {
       const pw = e.target.closest('[data-pw]');
       if (pw) {
         const p = people.find(x => x.id === pw.dataset.pw);
-        if (!(await ask('Новый пароль для студента?', '<b>' + esc(p.full_name || p.email) + '</b>, ' + esc(p.group_name || 'без группы') + '<br>Старый пароль перестанет работать, вход на всех устройствах завершится. ' +
-          'Убедитесь, что перед вами именно этот студент.', 'Выдать новый пароль'))) return;
+        if (!(await ask('Выдать новый пароль?', '<b>' + esc(p.full_name || p.email) + '</b>, ' + ROLE[p.role] + (p.group_name ? ', ' + esc(p.group_name) : '') +
+          '<br>Старый пароль перестанет работать, вход на всех устройствах завершится. Убедитесь, что перед вами именно этот человек.', 'Выдать новый пароль'))) return;
         try {
           const np = must(await sb.rpc('exam_reset_password', { p_user: p.id }));
           const node = el('div', 'ex-newpw');
-          node.innerHTML = '<p>Продиктуйте студенту:</p><p class="ex-pwbig"><code></code><button class="ex-btn is-ghost is-small" type="button">' + I.copy + 'Копировать</button></p>' +
+          node.innerHTML = '<p>Продиктуйте или передайте лично:</p><p class="ex-pwbig"><code></code><button class="ex-btn is-ghost is-small" type="button">' + I.copy + 'Копировать</button></p>' +
             '<p>Почта для входа: <b>' + esc(p.email) + '</b></p><p class="ex-hint">Пусть войдёт и сразу сменит пароль на свой: «Мой профиль» → «Пароль». Больше этот пароль нигде не показывается.</p>';
           node.querySelector('code').textContent = np;
           node.querySelector('button').addEventListener('click', () => { navigator.clipboard.writeText(np).then(() => toast('Скопировано'), () => {}); });
@@ -1820,7 +1850,7 @@ window.Exam = (function () {
         else if ((m = /^staff-t(\d+)$/.exec(id))) put(viewEditor(+m[1]), 'Вопросы и настройки');
         else if ((m = /^staff-l(\d+)$/.exec(id))) put(viewLive(+m[1]), 'Сейчас проходят');
         else if ((m = /^staff-v(\d*)$/.exec(id))) put(viewSheet(m[1] ? +m[1] : null), 'Ведомость');
-        else if (id === 'staff-p') put(viewPeople(), 'Люди');
+        else if (id === 'staff-p') { if (!isTeacher()) { location.replace('#staff'); return; } put(viewPeople(), 'Люди'); }
         else location.replace('#staff');
       } else location.replace('#exam');
     } catch (e) {

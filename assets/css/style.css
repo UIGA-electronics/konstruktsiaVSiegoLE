@@ -129,7 +129,11 @@ html{ -webkit-text-size-adjust:100%; background:var(--bg); scroll-padding-top:ca
 body{ margin:0; background:var(--bg); color:var(--ink); font-family:var(--font); font-size:17px; line-height:1.55; font-weight:400; letter-spacing:-.008em;
   -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale; overflow-wrap:break-word; text-rendering:optimizeLegibility; }
 @media (min-width:900px){ body{ font-size:18px; } }
-@media (prefers-reduced-motion: reduce){ *,*::before,*::after{ animation-duration:.001ms !important; animation-delay:0s !important; transition-duration:.001ms !important; scroll-behavior:auto !important; } }
+/* «Не анимировать» в системе (Windows: «Эффекты анимации» выключены, режимы экономии):
+   гасим самоигрывающиеся анимации и плавную прокрутку, но не короткие переходы
+   при наведении и открытии — раньше гасли и они, и у таких читателей полосы,
+   меню и вкладки перескакивали рывком, будто сайт сломан. */
+@media (prefers-reduced-motion: reduce){ *,*::before,*::after{ animation-duration:.001ms !important; animation-delay:0s !important; scroll-behavior:auto !important; } }
 ::selection{ background:var(--tint-2); }
 img{ max-width:100%; }
 svg{ fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
@@ -966,7 +970,6 @@ tbody th{ font-weight:500; }
 .band b::after{ content:' →'; opacity:0; transition:opacity .2s var(--ease); }
 .band:hover b::after,.band:focus-visible b::after{ opacity:1; }
 .band span{ position:relative; z-index:2; font-size:14px; font-weight:400; line-height:1.25; hyphens:manual; overflow-wrap:normal; }
-@media (prefers-reduced-motion: reduce){ .band::after,.band b,.band span{ transition:none; } }
 .band:focus-visible{ outline:3px solid var(--on-acc); outline-offset:-6px; }
 @keyframes band-in{ from{ transform:scaleY(.5); } to{ transform:none; } }
 /* появление кончилось (app.js): без анимации полоса не своя прослойка, и
@@ -1014,6 +1017,13 @@ tbody th{ font-weight:500; }
    о составе. Любое действие останавливает показ. */
 /* раскрытие быстрое (0,22 с), пересчёт вёрстки не выходит за полосу */
 .band{ transition:flex-grow .22s var(--ease); contain:layout style; }
+/* Содержимое полосы — шириной её конечного размера (app.js задаёт --iw при
+   каждом раскрытии): во время перехода подписи и план не переносятся заново
+   на каждом кадре, полоса их просто открывает — плавно и без видеокарты. */
+@media (min-width:721px){
+  .band{ overflow:hidden; }
+  .band > *{ flex:none; width:var(--iw, auto); }
+}
 .bands.is-demo .band{ flex-grow:calc(var(--w,1) * .78); }
 .bands.is-demo .band.is-pv{ flex-grow:calc(var(--w,1) * 3.6); }
 .band-pv{ position:relative; z-index:2; display:none; flex-direction:column; gap:8px; margin-bottom:10px; min-width:0; opacity:0; transform:translateY(8px);
@@ -1052,7 +1062,9 @@ tbody th{ font-weight:500; }
 .band-pv .go::after{ content:' →'; }
 .field-keys a.is-pv{ font-weight:500; }
 .field-keys a.is-pv::before{ outline:2px solid var(--ink); outline-offset:2px; }
-@media (prefers-reduced-motion: reduce){ .band, .band-pv, .field-pv, .field-plane{ transition:none; } }
+/* «Не анимировать» в системе (Windows: эффекты анимации выключены): показ
+   сам не идёт (app.js), а раскрытие по наведению остаётся коротким и
+   плавным — без перехода полоса прыгала, и казалось, что поле сломано. */
 @keyframes plane-in{ from{ transform:translate(-56%, 6%); } to{ transform:translateX(-50%); } }
 @keyframes pv-tick{ from{ transform:scaleX(0); } to{ transform:scaleX(1); } }
 @media (prefers-reduced-motion: reduce){ .field-pv.is-tick::after{ animation:none; } }
@@ -1494,6 +1506,21 @@ button.ex-mark:hover{ outline:2px solid currentColor; outline-offset:1px; }
 .ex-role{ font-size:14px; }
 .ex-role.is-admin{ color:var(--deep); font-weight:500; }
 .ex-role.is-teacher{ color:var(--acc); font-weight:500; }
+.ex-role.is-assistant{ color:var(--ink); font-weight:500; }
+.ex-role{ display:inline-flex; align-items:center; gap:4px; }
+.ex-role svg{ width:15px; height:15px; }
+/* памятка «Кто что может» в «Людях» */
+.ex-roles{ margin:0 0 18px; border:1px solid var(--line); background:var(--surface); }
+.ex-roles summary{ display:flex; align-items:center; gap:10px; min-height:48px; padding:0 16px; cursor:pointer; font-weight:500; list-style:none; }
+.ex-roles summary::-webkit-details-marker{ display:none; }
+.ex-roles summary svg{ color:var(--acc); }
+.ex-roles summary::after{ content:'+'; margin-left:auto; font-size:20px; line-height:1; color:var(--ink-3); }
+.ex-roles[open] summary::after{ content:'−'; }
+.ex-roles dl{ display:grid; gap:10px; margin:0; padding:4px 16px 12px; }
+.ex-roles dl > div{ display:grid; grid-template-columns:minmax(150px, 210px) 1fr; gap:4px 16px; align-items:baseline; }
+.ex-roles dd{ margin:0; font-size:15px; line-height:1.45; color:var(--ink-2); }
+.ex-roles > .ex-hint{ padding:0 16px 14px; }
+@media (max-width:620px){ .ex-roles dl > div{ grid-template-columns:1fr; } }
 .ex-ok-t{ display:inline-flex; align-items:center; gap:4px; color:var(--ok); }
 .ex-ok-t svg{ width:16px; height:16px; }
 .ex-bad-t{ color:var(--bad); }

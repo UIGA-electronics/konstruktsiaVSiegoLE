@@ -1,13 +1,21 @@
 -- ═══════════════════════════════════════════════════════════
--- Зачёт КиЛЭ ВС — схема базы Supabase (проект kile-tests), версия 2.
+-- Зачёт КиЛЭ ВС — схема базы Supabase (проект kile-tests), версия 3.
 -- Выполняется целиком в SQL Editor. Повторный запуск безопасен:
--- и на пустой базе, и поверх версии 1.
+-- и на пустой базе, и поверх версий 1–2.
 --
 -- Роли:
---   admin   — разработчики: всё, включая роли;
---   teacher — преподаватель: тесты, вопросы, открыть/закрыть, ведомость,
---             новые пароли студентам;
---   student — все остальные: сдают открытые тесты.
+--   admin     — главный администратор (двое разработчиков): может всё. С сайта его
+--               нельзя ни понизить, ни удалить — даже другому главному (функции ниже
+--               и страховочный триггер profiles_guard). Назначают и снимают его
+--               только здесь, в SQL Editor:
+--                 update public.profiles set role = 'admin' where email = '...';
+--   teacher   — преподаватель: тесты (в том числе удалить), вопросы, открыть/закрыть,
+--               ведомость (удалить попытку, ещё одна попытка), новые пароли
+--               студентам и помощникам; назначает и снимает помощников;
+--   assistant — помощник преподавателя: открывает и закрывает тесты, создаёт и правит
+--               тесты и вопросы, смотрит ведомость; не удаляет тесты и результаты,
+--               не выдаёт пароли и пересдачи, не меняет роли;
+--   student   — все остальные: сдают открытые тесты.
 -- Правильные ответы лежат в public.questions, которую студент прочитать
 -- не может. Тест выдаёт exam_start() — без ответов, в случайном порядке;
 -- ответы сохраняет exam_save(), балл считает exam_submit() — на сервере.
@@ -32,10 +40,13 @@ create table if not exists public.profiles (
   email       text not null default '',
   full_name   text not null default '',
   group_name  text not null default '',
-  role        text not null default 'student' check (role in ('admin', 'teacher', 'student')),
+  role        text not null default 'student',
   created_at  timestamptz not null default now()
 );
 alter table public.profiles enable row level security;
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check
+  check (role in ('admin', 'teacher', 'assistant', 'student'));
 alter table public.profiles drop constraint if exists profiles_len;
 alter table public.profiles add constraint profiles_len
   check (char_length(full_name) <= 120 and char_length(group_name) <= 40 and char_length(email) <= 320);
@@ -91,7 +102,15 @@ language sql stable security definer set search_path = '' as $$
   select coalesce((select role from public.profiles where id = auth.uid()), 'student');
 $$;
 
+-- сотрудник: главный администратор, преподаватель или помощник
 create or replace function public.is_staff() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select public.my_role() in ('admin', 'teacher', 'assistant') and public.mfa_ok();
+$$;
+
+-- преподаватель или главный администратор: удалить тест или попытку, ещё одна попытка,
+-- новые пароли, помощники
+create or replace function public.is_teacher() returns boolean
 language sql stable security definer set search_path = '' as $$
   select public.my_role() in ('admin', 'teacher') and public.mfa_ok();
 $$;
@@ -100,6 +119,34 @@ create or replace function public.is_admin() returns boolean
 language sql stable security definer set search_path = '' as $$
   select public.my_role() = 'admin' and public.mfa_ok();
 $$;
+
+-- Страховка на уровне таблицы: запрос с сайта (через API Supabase) не может ни понизить,
+-- ни удалить главного администратора, ни назначить нового — даже если в функциях
+-- когда-нибудь появится ошибка. Запрос с сайта узнаём по session_user = authenticator
+-- (так и внутри функций security definer) или по переданному JWT. SQL Editor и панель
+-- Supabase (удаление пользователя в Authentication) работают от других ролей —
+-- там владельцы проекта меняют что угодно.
+create or replace function public.profiles_guard() returns trigger
+language plpgsql set search_path = '' as $$
+begin
+  if session_user = 'authenticator' or coalesce(current_setting('request.jwt.claims', true), '') <> '' then
+    if tg_op = 'DELETE' then
+      if old.role = 'admin' then raise exception 'Главного администратора нельзя удалить'; end if;
+      return old;
+    end if;
+    if old.role = 'admin' and new.role is distinct from 'admin' then
+      raise exception 'Главного администратора нельзя понизить';
+    end if;
+    if new.role = 'admin' and old.role is distinct from 'admin' then
+      raise exception 'Главного администратора назначают только в базе';
+    end if;
+  end if;
+  if tg_op = 'DELETE' then return old; end if;
+  return new;
+end $$;
+drop trigger if exists profiles_guard on public.profiles;
+create trigger profiles_guard before update of role or delete on public.profiles
+  for each row execute function public.profiles_guard();
 
 -- ── Тесты, вопросы, попытки, доп. попытки ───────────────
 create table if not exists public.tests (
@@ -198,9 +245,17 @@ create policy profiles_self on public.profiles for update to authenticated
 drop policy if exists tests_read on public.tests;
 create policy tests_read on public.tests for select to authenticated
   using (is_open or (select public.is_staff()));
+-- создать и править тест — любой сотрудник, удалить — преподаватель
 drop policy if exists tests_staff on public.tests;
-create policy tests_staff on public.tests for all to authenticated
+drop policy if exists tests_staff_add on public.tests;
+create policy tests_staff_add on public.tests for insert to authenticated
+  with check ((select public.is_staff()));
+drop policy if exists tests_staff_edit on public.tests;
+create policy tests_staff_edit on public.tests for update to authenticated
   using ((select public.is_staff())) with check ((select public.is_staff()));
+drop policy if exists tests_teacher_del on public.tests;
+create policy tests_teacher_del on public.tests for delete to authenticated
+  using ((select public.is_teacher()));
 
 drop policy if exists questions_staff on public.questions;
 create policy questions_staff on public.questions for all to authenticated
@@ -210,12 +265,17 @@ drop policy if exists attempts_read on public.attempts;
 create policy attempts_read on public.attempts for select to authenticated
   using (user_id = (select auth.uid()) or (select public.is_staff()));
 drop policy if exists attempts_staff_del on public.attempts;
-create policy attempts_staff_del on public.attempts for delete to authenticated
-  using ((select public.is_staff()));
+drop policy if exists attempts_teacher_del on public.attempts;
+create policy attempts_teacher_del on public.attempts for delete to authenticated
+  using ((select public.is_teacher()));
 
 drop policy if exists retakes_staff on public.retakes;
-create policy retakes_staff on public.retakes for all to authenticated
-  using ((select public.is_staff())) with check ((select public.is_staff()));
+drop policy if exists retakes_read on public.retakes;
+create policy retakes_read on public.retakes for select to authenticated
+  using ((select public.is_staff()));
+drop policy if exists retakes_teacher on public.retakes;
+create policy retakes_teacher on public.retakes for all to authenticated
+  using ((select public.is_teacher())) with check ((select public.is_teacher()));
 
 -- ── Открытие и закрытие теста ────────────────────────────
 create or replace function public.tests_toggle() returns trigger
@@ -474,7 +534,7 @@ end $$;
 create or replace function public.exam_people() returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 begin
-  if not public.is_staff() then raise exception 'Только для преподавателя'; end if;
+  if not public.is_teacher() then raise exception 'Список людей — у преподавателя и главных администраторов'; end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'email', p.email, 'full_name', p.full_name,
       'group_name', p.group_name, 'role', p.role, 'created_at', p.created_at, 'last_sign_in_at', u.last_sign_in_at,
       'mfa', exists (select 1 from auth.mfa_factors f where f.user_id = p.id and f.status = 'verified'))
@@ -482,18 +542,22 @@ begin
     from public.profiles p left join auth.users u on u.id = p.id);
 end $$;
 
+-- Главный администратор назначает студентов, помощников и преподавателей.
+-- Преподаватель — только помощников (студент <-> помощник).
+-- Главного администратора с сайта не назначить и не снять.
 create or replace function public.exam_set_role(p_user uuid, p_role text) returns text
 language plpgsql security definer set search_path = '' as $$
-declare old_role text;
+declare old_role text; boss boolean := public.my_role() = 'admin';
 begin
-  if not public.is_admin() then raise exception 'Роли меняют только разработчики'; end if;
-  if p_role not in ('admin', 'teacher', 'student') then raise exception 'Нет такой роли'; end if;
+  if not public.is_teacher() then raise exception 'Роли меняют преподаватель и главные администраторы'; end if;
+  if p_role = 'admin' then raise exception 'Главного администратора назначают только в базе (SQL Editor)'; end if;
+  if p_role is null or p_role not in ('teacher', 'assistant', 'student') then raise exception 'Нет такой роли'; end if;
   if p_user = auth.uid() then raise exception 'Свою роль изменить нельзя'; end if;
   select role into old_role from public.profiles where id = p_user for update;
   if not found then raise exception 'Пользователь не найден'; end if;
-  if old_role = 'admin' and p_role <> 'admin'
-     and (select count(*) from public.profiles where role = 'admin') <= 1 then
-    raise exception 'Нельзя убрать последнего разработчика';
+  if old_role = 'admin' then raise exception 'Главного администратора нельзя понизить'; end if;
+  if not boss and (old_role not in ('student', 'assistant') or p_role not in ('student', 'assistant')) then
+    raise exception 'Преподаватель назначает и снимает только помощников';
   end if;
   update public.profiles set role = p_role where id = p_user;
   return p_role;
@@ -504,15 +568,16 @@ create or replace function public.exam_give_retake(p_test bigint, p_user uuid) r
 language plpgsql security definer set search_path = '' as $$
 declare n int;
 begin
-  if not public.is_staff() then raise exception 'Только для преподавателя'; end if;
+  if not public.is_teacher() then raise exception 'Ещё одну попытку даёт преподаватель'; end if;
   insert into public.retakes (test_id, user_id, extra) values (p_test, p_user, 1)
   on conflict (test_id, user_id) do update set extra = least(public.retakes.extra + 1, 50)
   returning extra into n;
   return n;
 end $$;
 
--- новый пароль студенту, который забыл свой (почта у проекта не рассылается);
--- пароли сотрудников так не сбрасываются — только через панель Supabase
+-- новый пароль тому, кто забыл свой (почта у проекта не рассылается):
+-- преподаватель — студентам и помощникам, главный администратор — всем, кроме главных;
+-- пароль главного администратора — только через панель Supabase
 create or replace function public.exam_reset_password(p_user uuid) returns text
 language plpgsql security definer set search_path = '' as $$
 declare
@@ -521,10 +586,14 @@ declare
   pw text := '';
   r text;
 begin
-  if not public.is_staff() then raise exception 'Только для преподавателя'; end if;
+  if not public.is_teacher() then raise exception 'Новый пароль выдают преподаватель и главные администраторы'; end if;
+  if p_user = auth.uid() then raise exception 'Свой пароль меняется в профиле'; end if;
   select role into r from public.profiles where id = p_user;
   if not found then raise exception 'Пользователь не найден'; end if;
-  if r <> 'student' then raise exception 'Пароль сотрудника так не сбрасывается'; end if;
+  if r = 'admin' then raise exception 'Пароль главного администратора так не сбрасывается'; end if;
+  if public.my_role() <> 'admin' and r not in ('student', 'assistant') then
+    raise exception 'Преподаватель выдаёт новый пароль только студентам и помощникам';
+  end if;
   for i in 0..9 loop
     pw := pw || substr(abc, 1 + get_byte(b, i) % length(abc), 1);
   end loop;
@@ -535,12 +604,20 @@ begin
   return pw;
 end $$;
 
--- сбросить код с телефона сотруднику, который потерял телефон
+-- сбросить код с телефона тому, кто потерял телефон: преподаватель — студентам и
+-- помощникам, главный администратор — всем, кроме главных (их код — в панели Supabase)
 create or replace function public.exam_reset_mfa(p_user uuid) returns void
 language plpgsql security definer set search_path = '' as $$
+declare r text;
 begin
-  if not public.is_admin() then raise exception 'Только для разработчиков'; end if;
+  if not public.is_teacher() then raise exception 'Код сбрасывают преподаватель и главные администраторы'; end if;
   if p_user = auth.uid() then raise exception 'Свой код так не сбрасывается'; end if;
+  select role into r from public.profiles where id = p_user;
+  if not found then raise exception 'Пользователь не найден'; end if;
+  if r = 'admin' then raise exception 'Код главного администратора так не сбрасывается'; end if;
+  if public.my_role() <> 'admin' and r not in ('student', 'assistant') then
+    raise exception 'Преподаватель сбрасывает код только студентам и помощникам';
+  end if;
   delete from auth.mfa_factors where user_id = p_user;
 end $$;
 
@@ -553,13 +630,13 @@ drop function if exists public.set_role(text, text);
 -- ── Кто что может вызывать ───────────────────────────────
 revoke execute on all functions in schema private from public, anon, authenticated;
 revoke execute on function public.handle_new_user(), public.handle_user_email(), public.profiles_norm(),
-  public.tests_toggle(), public.tests_closed() from public, anon, authenticated;
-revoke execute on function public.mfa_ok(), public.my_role(), public.is_staff(), public.is_admin(),
+  public.profiles_guard(), public.tests_toggle(), public.tests_closed() from public, anon, authenticated;
+revoke execute on function public.mfa_ok(), public.my_role(), public.is_staff(), public.is_teacher(), public.is_admin(),
   public.exam_my_tests(), public.exam_start(bigint), public.exam_save(bigint, jsonb), public.exam_submit(bigint, jsonb),
   public.exam_review(bigint), public.exam_staff_overview(), public.exam_staff_live(bigint), public.exam_people(),
   public.exam_set_role(uuid, text), public.exam_give_retake(bigint, uuid), public.exam_reset_password(uuid),
   public.exam_reset_mfa(uuid) from public, anon;
-grant execute on function public.mfa_ok(), public.my_role(), public.is_staff(), public.is_admin(),
+grant execute on function public.mfa_ok(), public.my_role(), public.is_staff(), public.is_teacher(), public.is_admin(),
   public.exam_my_tests(), public.exam_start(bigint), public.exam_save(bigint, jsonb), public.exam_submit(bigint, jsonb),
   public.exam_review(bigint), public.exam_staff_overview(), public.exam_staff_live(bigint), public.exam_people(),
   public.exam_set_role(uuid, text), public.exam_give_retake(bigint, uuid), public.exam_reset_password(uuid),

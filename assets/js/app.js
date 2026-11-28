@@ -433,7 +433,21 @@
      DA 40 с её трассой и строку о составе. На компьютере любое движение,
      касание, клавиша или прокрутка возвращают поле в обычный вид, а дальше
      показ идёт после ~6 с бездействия; наведение на полосу раскрывает её
-     сразу. На телефоне показ идёт, пока поле на экране. */
+     сразу. На телефоне показ идёт, пока поле на экране.
+
+     Почему раскрытие «ломалось» не у всех:
+     — в Windows выключены «Эффекты анимации» (или режим экономии) — Chrome
+       просит сайт не анимировать, и полосы прыгали без перехода, а показ
+       всё равно щёлкал ими каждые 3 с. Теперь при такой настройке показ
+       сам не идёт, а раскрытие по наведению остаётся коротким и плавным;
+     — при масштабе экрана 125–150 % и на части мышей браузер шлёт
+       «движения» без сдвига или с ложным сдвигом, когда полоса уехала из-под
+       стоящего курсора, — поле дёргалось между соседними полосами. Теперь
+       полоса под курсором считается по расчётной раскладке (layout), а не
+       по полосам, которые в этот момент едут;
+     — без видеокарты каждый кадр перехода заново переносил подписи и план —
+       раскрытие шло рывками. Теперь содержимое сразу встаёт по конечной
+       ширине полосы, а полоса его открывает (fix, style.css --iw). */
   function fieldLife(field, sys) {
     var tStrobe = null, tick = null, io = null, seen = true;
     function strobe() {
@@ -447,8 +461,10 @@
 
     var bandsEl = field.querySelector('.bands'), bands = field.querySelectorAll('.band'), keys = field.querySelectorAll('.field-keys a');
     var last = Date.now(), demo = false, cur = -1, nextAt = 0;
-    /* ручеёк: после появления полос (~1 с) волна идёт по ним за ~1,1 с */
+    var phone = window.matchMedia('(max-width:720px)');
+    /* «не анимировать» в системе: без ручейка и без самостоятельного показа */
     var calm = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    /* ручеёк: после появления полос (~1 с) волна идёт по ним за ~1,1 с */
     var waveEnd = Date.now() + (calm ? 0 : 2300), tWave = null;
     if (!calm) tWave = setTimeout(function () {
       bandsEl.classList.add('is-wave');
@@ -462,12 +478,38 @@
       }, 1300);
     }, 1000);
     else { bandsEl.classList.add('is-ready'); setTimeout(function () { [].forEach.call(bands, function (b, i) { preview(i); }); }, 0); }
+
+    /* Раскладка полос считается, а не снимается с экрана: во время перехода
+       полосы едут, и ответ «какая полоса под курсором» по ним прыгал бы.
+       layout(i) — левый край и ширина каждой полосы, когда раскрыта полоса i
+       (i < 0 — показа нет, ширины по --w). Доли — те же, что в style.css:
+       раскрытая ×3,6, прочие ×0,78 (на телефоне ×4,2 и ×0,7). */
+    var W = [].map.call(bands, function (b) { return parseFloat(b.style.getPropertyValue('--w')) || 1; });
+    function layout(i) {
+      var fw = bandsEl.clientWidth, big = phone.matches ? 4.2 : 3.6, small = phone.matches ? 0.7 : 0.78;
+      var g = W.map(function (w, j) { return i < 0 ? w : w * (j === i ? big : small); });
+      var sum = g.reduce(function (a, v) { return a + v; }, 0), x = 0;
+      return g.map(function (v) { var r = { x: x, w: v / sum * fw }; x += r.w; return r; });
+    }
+    /* Содержимое полос сразу встаёт по ширине, которую полоса получит в конце
+       перехода, а сама полоса его открывает или прикрывает (overflow: hidden,
+       style.css): подписи и план не переносятся заново на каждом кадре. */
+    function fix(i) {
+      var L = phone.matches ? null : layout(i), cs = getComputedStyle(bands[0]);
+      var pad = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      [].forEach.call(bands, function (b, j) {
+        if (L) b.style.setProperty('--iw', Math.max(0, Math.floor(L[j].w) - pad) + 'px');
+        else b.style.removeProperty('--iw');
+      });
+    }
+
     function show(i) {
       [].forEach.call(bands, function (b, j) { b.classList.toggle('is-pv', j === i); if (j !== i) b.classList.remove('is-in'); });
       [].forEach.call(keys, function (k, j) { k.classList.toggle('is-pv', j === i); });
       if (i < 0) return;
       var b = bands[i], s = sys[i];
       preview(i);
+      fix(i);
       /* телефон: под полем — карточка с названием и составом (касание
          открывает раздел, смахивание листает) */
       card.setAttribute('data-tone', s.id);
@@ -491,25 +533,18 @@
       pv.insertAdjacentHTML('beforeend', (s.note ? '<p>' + esc(s.note) + '</p>' : '') + '<span class="go">Открыть раздел</span>');
       b.insertBefore(pv, b.firstChild);
     }
-    var plane = field.querySelector('.field-plane'), phone = window.matchMedia('(max-width:720px)');
+    var plane = field.querySelector('.field-plane');
     card.setAttribute('aria-hidden', 'true');
     card.appendChild(txt);
     field.insertBefore(card, field.querySelector('.field-keys'));
-    /* Место самолёта. Раскрытая полоса растёт до ×3,6 своей доли, прочие
-       сжимаются до ×0,78 (style.css, .bands.is-demo); где она окажется,
-       считаем сразу по долям, не дожидаясь конца перехода. Самолёт отходит
-       в свободную часть поля (и при нехватке места уменьшается), чтобы не
-       закрывать превью в полосе. Двигаются только translate и scale. */
+    /* Место самолёта. Где окажется раскрытая полоса, берём из той же
+       раскладки, не дожидаясь конца перехода. Самолёт отходит в свободную
+       часть поля (и при нехватке места уменьшается), чтобы не закрывать
+       превью в полосе. Двигаются только translate и scale. */
     function place(i) {
       if (phone.matches) { plane.style.translate = plane.style.scale = ''; clearTimeout(tEdge); tEdge = setTimeout(edge, 240); return; }
-      var fw = field.clientWidth, g = [], sum = 0;
-      [].forEach.call(bands, function (b, j) {
-        var w = parseFloat(b.style.getPropertyValue('--w')) || 1, v = w * (j === i ? 3.6 : 0.78);
-        g.push(v); sum += v;
-      });
-      var x0 = 0;
-      for (var j = 0; j < i; j++) x0 += g[j] / sum * fw;
-      var x1 = x0 + g[i] / sum * fw, left = (x0 + x1) / 2 < fw / 2;
+      var fw = field.clientWidth, r = layout(i)[i];
+      var x0 = r.x, x1 = r.x + r.w, left = (x0 + x1) / 2 < fw / 2;
       var room = left ? fw - x1 - 24 : x0 - 24;
       var pw = plane.offsetWidth, sc = Math.min(1, room / pw);
       var dx = (left ? x1 + 12 + room / 2 : 12 + room / 2) - fw / 2;
@@ -538,6 +573,7 @@
       card.classList.remove('is-on');
       plane.style.translate = plane.style.scale = '';
       show(-1);
+      fix(-1);
     }
     /* на телефоне окошко — карточка под полем: касание открывает раздел,
        смахивание листает системы */
@@ -549,40 +585,76 @@
       if (Math.abs(dx) > 40) { cur = (cur + (dx < 0 ? 1 : bands.length - 1)) % bands.length; show(cur); nextAt = Date.now() + 3500; }
     });
     listen(card, 'click', function () { if (phone.matches && cur >= 0) location.hash = '#' + sys[cur].id; });
-    /* Наведение мыши на полосу показывает то же превью. Чтобы раскрытие не
-       мерцало, полоса меняется только при настоящем движении мыши и после
-       задержки 50 мс: раздвинувшаяся полоса сдвигает соседние, курсор
-       «оказывается» над другой, но без движения переключения нет. */
-    var hover = false, want = -1, tWant = null, tLeave = null;
+
+    /* Наведение мыши на полосу показывает то же превью. Полоса под курсором
+       берётся из расчётной раскладки: открытая полоса держит курсор во всю
+       свою конечную ширину; иначе раскрывается та, что лежит под курсором и
+       останется под ним, когда раскроется. Ответ зависит только от положения
+       курсора — раздвинувшаяся полоса, сдвинув соседние, не «перехватывает»
+       наведение, сколько бы ложных движений ни прислал браузер. */
+    var hover = false, want = -1, tWant = null, tLeave = null, lastX = null, lastY = null;
+    function bandAt(x) {
+      if (cur >= 0) { var c = layout(cur)[cur]; if (x >= c.x && x < c.x + c.w) return cur; }
+      var under = -1, best = -1, bd = Infinity;
+      layout(demo ? cur : -1).forEach(function (r, j) { if (x >= r.x && x < r.x + r.w) under = j; });
+      for (var j = 0; j < bands.length; j++) {
+        var r = layout(j)[j];
+        if (x < r.x || x >= r.x + r.w) continue;
+        if (j === under) return j;
+        var d = Math.abs(x - (r.x + r.w / 2));
+        if (d < bd) { bd = d; best = j; }
+      }
+      return best >= 0 ? best : under;
+    }
     function hoverTo(i) {
       hover = true;
       if (!demo) { demo = true; bandsEl.classList.add('is-demo'); }
       if (i !== cur) { cur = i; show(i); }
     }
     listen(bandsEl, 'pointermove', function (e) {
-      if (e.pointerType === 'touch' || (!e.movementX && !e.movementY)) return;
+      if (e.pointerType === 'touch') return;
+      if (e.clientX === lastX && e.clientY === lastY) return;     /* «движение» без сдвига */
+      lastX = e.clientX; lastY = e.clientY;
       clearTimeout(tLeave);
-      var b = e.target.closest('.band'), i = [].indexOf.call(bands, b);
-      if (i < 0 || i === cur || i === want) return;
+      var i = bandAt(e.clientX - bandsEl.getBoundingClientRect().left);
+      if (i < 0 || i === cur) { want = -1; clearTimeout(tWant); return; }
+      if (i === want) return;
       want = i;
       clearTimeout(tWant);
+      /* 50 мс: курсор, пересекающий поле, не раскрывает каждую полосу по пути */
       tWant = setTimeout(function () { if (want === i) hoverTo(i); }, 50);
     });
     listen(bandsEl, 'pointerleave', function () {
-      want = -1; clearTimeout(tWant);
+      want = -1; clearTimeout(tWant); lastX = lastY = null;
       tLeave = setTimeout(function () { hover = false; stop(); }, 200);
+    });
+    /* с клавиатуры (Tab) полоса раскрывается так же, как при наведении */
+    listen(bandsEl, 'focusin', function (e) {
+      var i = [].indexOf.call(bands, e.target.closest('.band'));
+      if (i >= 0) { clearTimeout(tLeave); hoverTo(i); }
+    });
+    listen(bandsEl, 'focusout', function (e) {
+      if (phone.matches || (e.relatedTarget && bandsEl.contains(e.relatedTarget))) return;
+      hover = false; stop();
     });
     var lastTouch = 0;
     listen(field, 'touchstart', function () { lastTouch = Date.now(); card.classList.remove('is-tick'); }, { passive: true });
     function wake(e) {
       if (phone.matches) return;
       last = Date.now();
-      /* движение мыши над полосами — это наведение, а не конец показа */
-      if (e && e.type === 'pointermove' && bandsEl.contains(e.target)) return;
+      /* движение мыши над полосами — это наведение, а не конец показа;
+         Tab по полосам — тоже */
+      if (e && (e.type === 'pointermove' || e.type === 'keydown') && bandsEl.contains(e.type === 'keydown' ? document.activeElement : e.target)) return;
       stop();
     }
     ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart', 'scroll'].forEach(function (n) {
       listen(window, n, wake, { passive: true });
+    });
+    /* окно поменяло ширину — пересчитать конечные ширины содержимого */
+    var tFit = null;
+    listen(window, 'resize', function () {
+      clearTimeout(tFit);
+      tFit = setTimeout(function () { if (field.isConnected) { fix(demo ? cur : -1); if (demo && cur >= 0) place(cur); } }, 120);
     });
     if (window.IntersectionObserver) {
       io = new IntersectionObserver(function (e) { seen = e[0].isIntersecting; if (!seen) stop(); });
@@ -593,15 +665,16 @@
       var now = Date.now();
       if (now < waveEnd) return;                     /* сначала ручеёк */
       /* телефон: карточка под полем видна всегда и листает системы, пока
-         поле на экране; касание поля останавливает листание на 8 с */
+         поле на экране; касание поля останавливает листание на 8 с;
+         при «не анимировать» листает только сам читатель */
       if (phone.matches) {
         if (!demo) { demo = true; bandsEl.classList.add('is-demo'); plane.style.translate = plane.style.scale = ''; cur = -1; nextAt = 0; }
         if (cur < 0) { cur = 0; show(0); nextAt = now + 3500; return; }
-        if (document.hidden || !seen || now - lastTouch < 8000 || now < nextAt) return;
+        if (calm || document.hidden || !seen || now - lastTouch < 8000 || now < nextAt) return;
         cur = (cur + 1) % bands.length; show(cur); nextAt = now + 3500;
         return;
       }
-      if (hover || document.hidden || !seen || now - last < 6000) return;
+      if (calm || hover || document.hidden || !seen || now - last < 6000) return;
       if (!demo) { demo = true; bandsEl.classList.add('is-demo'); cur = -1; nextAt = 0; }
       if (now >= nextAt) {
         cur = (cur + 1) % bands.length;
@@ -609,7 +682,7 @@
         nextAt = now + 3000;
       }
     }, 500);
-    offPage.push(function () { clearTimeout(tStrobe); clearTimeout(tWave); clearInterval(tick); if (io) io.disconnect(); });
+    offPage.push(function () { clearTimeout(tStrobe); clearTimeout(tWave); clearTimeout(tFit); clearInterval(tick); if (io) io.disconnect(); });
   }
 
   function viewHome() {

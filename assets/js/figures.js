@@ -253,7 +253,7 @@ var Figures = (function () {
   var TOUCH = !!(window.matchMedia && window.matchMedia('(hover: none)').matches);
   var M3_HINT = TOUCH
     ? 'палец — поворот · два пальца — сдвиг и приближение · касание детали — что это'
-    : 'перетащить — поворот · правая кнопка — сдвиг · колесо — приближение';
+    : 'перетащить — поворот · правая кнопка — сдвиг · колесо — приближение к курсору · двойной щелчок — к детали';
 
   /* Планшеты и телефоны: видеопамяти мало и её делят все вкладки. Им —
      облегчённые копии моделей с текстурами вдвое меньше (tools/lite-textures.js),
@@ -2066,12 +2066,25 @@ var Figures = (function () {
         renderer.domElement.addEventListener('wheel', hideTip, { passive: true });
         listen(document, 'fullscreenchange', hideTip);
 
-        /* ── Камера по курсору ─────────────────────────────────────────────
-           OrbitControls приближает к точке вращения и двигает сцену со скоростью, пропорциональной
-           расстоянию до неё: если эта точка случайно оказалась у самого объектива, приближение и сдвиг
-           почти замирают. Теперь колесо приближает к детали под курсором, и точка вращения едет вместе
-           с камерой — скорость не падает; при нажатии кнопки мыши точка вращения встаёт на глубину детали
-           под курсором — по оси взгляда, без поворота вида. Щипок на телефоне — как раньше. */
+        /* ── Камера ────────────────────────────────────────────────────────
+           Как в привычных 3D-просмотрщиках:
+           — перетаскивание (ЛКМ, один палец) вращает вокруг точки вращения; она
+             стоит на месте, пока её не передвинут колесом, сдвигом или двойным
+             щелчком по детали;
+           — колесо приближает к месту под курсором: камера и точка вращения
+             вместе подтягиваются к нему (подобие с центром в этой точке), место
+             под курсором остаётся под курсором, а вращать потом можно вокруг
+             того, к чему приблизились. Вплотную к детали шаг не тает — её можно
+             пройти насквозь;
+           — сдвиг (ПКМ, Shift+ЛКМ, режим «Сдвиг») «берёт» деталь под курсором:
+             точка вращения встаёт на её глубину, и сцена едет за рукой;
+           — двойной щелчок по детали подводит к ней камеру и делает её центром
+             вращения (frameOn).
+           Прежняя «камера по курсору» переставляла центр вращения при каждом
+           нажатии кнопки (перебирая для этого все детали — на слабых машинах
+           вращение начиналось с задержкой и рывком) и при приближении уносила его
+           вместе с камерой: после пары щелчков колеса вращение шло вокруг точки
+           далеко за моделью. Щипок на телефоне — как раньше. */
         var navRay = new THREE.Raycaster(), navPt = new THREE.Vector2(), navAnchor = null;
         function navHit(cx, cy) {
           var b = renderer.domElement.getBoundingClientRect();
@@ -2080,51 +2093,42 @@ var Figures = (function () {
           navRay.setFromCamera(navPt, camera);
           var cand = parts.filter(function (o) { return !o.__dim && shown(o); });
           var hit = navRay.intersectObjects(cand, false)[0];
-          return { dir: navRay.ray.direction.clone(), dist: hit ? hit.distance : null };
+          return { origin: navRay.ray.origin.clone(), dir: navRay.ray.direction.clone(), dist: hit ? hit.distance : null };
         }
         function viewDir() { var v = new THREE.Vector3(); camera.getWorldDirection(v); return v; }
-        /* под курсором пусто: глубина — до точки вращения, но не ближе середины пути к центру модели
-           (root отцентрован в нуле) и не ближе 5 % её размера */
-        function fallbackDepth(dir) {
-          var dc = new THREE.Vector3().sub(camera.position).dot(dir);
-          var dt = ctrl.target.clone().sub(camera.position).dot(dir);
-          return Math.max(dt, dc * 0.6, r * 0.05);
-        }
-        function pivotAt(cx, cy) {
-          var h = navHit(cx, cy), v = viewDir();
-          var depth = h.dist != null ? h.dist * h.dir.dot(v) : fallbackDepth(v);
-          depth = Math.max(depth, r * 0.02);
-          ctrl.target.copy(camera.position).addScaledVector(v, depth);
-          ctrl.update();
+        /* точка под курсором: деталь, а если там пусто — на глубине точки вращения
+           (но не ближе 5 % размера модели) */
+        function pointUnder(h) {
+          if (h.dist != null) return h.origin.clone().addScaledVector(h.dir, h.dist);
+          var v = viewDir(), k = h.dir.dot(v);
+          var depth = Math.max(ctrl.target.clone().sub(camera.position).dot(v), r * 0.05);
+          return h.origin.clone().addScaledVector(h.dir, k > 1e-3 ? depth / k : depth);
         }
         function zoomAt(cx, cy, steps) {
           var now = performance.now();
+          /* одна точка на весь жест колеса: луч по всей сборке — не на каждый щелчок */
           if (!navAnchor || now - navAnchor.t > 400 || Math.abs(cx - navAnchor.x) + Math.abs(cy - navAnchor.y) > 6) {
             var h = navHit(cx, cy);
-            navAnchor = { x: cx, y: cy, dir: h.dir, p: h.dist != null ? camera.position.clone().addScaledVector(h.dir, h.dist) : null };
+            navAnchor = { x: cx, y: cy, p: pointUnder(h), dir: h.dir };
           }
           navAnchor.t = now;
-          var to = navAnchor.p ? navAnchor.p.clone().sub(camera.position) : null;
-          var d = to ? to.length() : fallbackDepth(navAnchor.dir);
-          var dir = to && d > 1e-6 ? to.divideScalar(d) : navAnchor.dir.clone();
-          var step;
-          if (steps > 0) {
-            /* ближе: доля расстояния до детали под курсором, но не меньше 0,4 % модели — сквозь деталь тоже можно пройти */
-            step = Math.max(d * (1 - Math.pow(0.8, steps)), r * 0.004 * steps);
+          var P = navAnchor.p, s = Math.pow(0.8, steps);
+          var dP = camera.position.distanceTo(P), dT = camera.position.distanceTo(ctrl.target);
+          if (steps > 0 && (dP * (1 - s) < r * 0.004 * steps || dT * s < ctrl.minDistance * 1.2)) {
+            /* вплотную: ровный шаг 0,4 % модели вдоль луча — камера проходит деталь насквозь,
+               точка вращения идёт следом и не оказывается за спиной */
+            var mv = navAnchor.dir.clone().multiplyScalar(r * 0.004 * steps);
+            camera.position.add(mv); ctrl.target.add(mv); P.add(mv);
           } else {
-            /* дальше: от общего удаления, а не от ближней детали — иначе у самой детали отдаление тоже ползло бы */
-            step = -Math.max(d, camera.position.distanceTo(ctrl.target), r * 0.15) * (Math.pow(1.25, -steps) - 1);
+            camera.position.sub(P).multiplyScalar(s).add(P);
+            ctrl.target.sub(P).multiplyScalar(s).add(P);
           }
-          var mv = dir.multiplyScalar(step);
-          camera.position.add(mv);
-          ctrl.target.add(mv);
-          var lim = r * 9;
-          if (camera.position.length() > lim) {
-            var back = camera.position.clone().setLength(lim).sub(camera.position);
-            camera.position.add(back);
-            ctrl.target.add(back);
+          /* не дальше 9 размеров модели от её центра (root отцентрован в нуле) */
+          var lim = r * 9, len = camera.position.length();
+          if (len > lim) {
+            var back = camera.position.clone().multiplyScalar(lim / len - 1);
+            camera.position.add(back); ctrl.target.add(back);
           }
-          if (navAnchor.p && steps > 0 && camera.position.distanceTo(navAnchor.p) < r * 0.003) navAnchor.p = null;
           ctrl.update();
           render();
         }
@@ -2137,10 +2141,21 @@ var Figures = (function () {
           var steps = Math.max(-4, Math.min(4, -dy / 100));
           if (steps) zoomAt(e.clientX, e.clientY, steps);
         }, { capture: true, passive: false });
+        /* Будет ли нажатие сдвигом — по тем же правилам, что у OrbitControls:
+           Shift/Ctrl/Cmd меняют поворот на сдвиг и обратно. */
+        function willPan(e) {
+          if (e.pointerType !== 'mouse') return ctrl.touches.ONE === THREE.TOUCH.PAN;
+          var act = e.button === 0 ? ctrl.mouseButtons.LEFT : e.button === 2 ? ctrl.mouseButtons.RIGHT : null;
+          var mod = e.ctrlKey || e.metaKey || e.shiftKey;
+          return (act === THREE.MOUSE.PAN && !mod) || (act === THREE.MOUSE.ROTATE && mod);
+        }
         box.addEventListener('pointerdown', function (e) {
-          if (e.target !== renderer.domElement || !e.isPrimary) return;
-          if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
-          pivotAt(e.clientX, e.clientY);
+          if (e.target !== renderer.domElement || !e.isPrimary || !willPan(e)) return;
+          var h = navHit(e.clientX, e.clientY);
+          if (h.dist == null) return;             /* под курсором пусто — глубину не трогаем */
+          var v = viewDir();
+          ctrl.target.copy(camera.position).addScaledVector(v, Math.max(h.dist * h.dir.dot(v), r * 0.02));
+          ctrl.update();
         }, true);
 
         info.textContent = opts.hint || M3_HINT;
