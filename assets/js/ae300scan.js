@@ -541,16 +541,24 @@
     }
 
     /* ---------- вид: двигатель как в жизни или стекло со светящимися системами ---------- */
+    /* SOLID — кнопка «Непрозрачный двигатель»: в режиме систем двигатель снова как в жизни (механизм внутри
+       не показывается, трубы и потоки снаружи видны); при смене режима сбрасывается */
+    var SOLID = false, solidBtn = bar.querySelector('.af-solid');
     function applyLook() {
-      var ghostAll = cfg.ghost || (cfg.explode && EXP.ghost > 0.5);
+      var ghostAll = !SOLID && (cfg.ghost || (cfg.explode && EXP.ghost > 0.5));
       Object.keys(PARTS).forEach(function (n) {
         var P = PARTS[n], rot = P.d.kind === 'rot';
         var gh = ghostAll && !(cfg.explode && P.ex > 0.6) && !(rot && !cfg.explode && mode !== 'gearbox');
-        if (mode === 'gearbox' && n === 'gearbox') gh = true;
+        if (mode === 'gearbox' && n === 'gearbox' && !SOLID) gh = true;
         P.meshes.forEach(function (o) { o.material = gh ? GLASS : o.userData.orig; o.renderOrder = gh ? 2 : 0; o.castShadow = !gh; });
       });
+      if (solidBtn) {                                  // кнопка видна, пока двигатель стеклянный (или уже нажата)
+        var can = cfg.ghost || (cfg.explode && (EXP.ghost > 0.5 || SOLID));
+        if (solidBtn.hidden === can) solidBtn.hidden = !can;
+        solidBtn.classList.toggle('is-on', SOLID); solidBtn.setAttribute('aria-pressed', SOLID ? 'true' : 'false');
+      }
       if (INT) {
-        var vis = !!cfg.internals && (!cfg.explode || EXP.ghost > 0.02);
+        var vis = !!cfg.internals && !SOLID && (!cfg.explode || EXP.ghost > 0.02);
         INT.scene.visible = vis;
         Object.keys(INT.nodes).forEach(function (nm) {
           var gr = groupOf(DATA.parts[nm]);
@@ -629,7 +637,7 @@
       return pl.every(function (P) { return P.distanceToPoint(hit.point) < 0; });
     }
     function checkOcc(now) {
-      var key = cam.matrixWorld.elements.map(function (x) { return x.toFixed(3); }).join(',') + TAGS.length + mode;
+      var key = cam.matrixWorld.elements.map(function (x) { return x.toFixed(3); }).join(',') + TAGS.length + mode + SOLID;
       if (key !== occKey) { occKey = key; occT = now; return; }       // камера движется — ждём
       if (occT < 0 || now - occT < 250) return; occT = -1;
       var o = cam.getWorldPosition(new THREE.Vector3());
@@ -637,7 +645,12 @@
         var p = g.p.clone().applyMatrix4(hold.matrixWorld), d = p.clone().sub(o), L = d.length();
         RC.set(o, d.normalize()); RC.near = 0.01; RC.far = L - 0.025;
         var hits = RC.intersectObject(SCN, true), hid = false;
-        for (var i = 0; i < hits.length; i++) { var h = hits[i]; if (!h.object.isMesh || !h.object.visible || inHold(h.object)) continue; if (clippedAway(h)) continue; hid = true; break; }
+        for (var i = 0; i < hits.length; i++) {
+          var h = hits[i];
+          /* стеклянный двигатель подписи не закрывает, непрозрачный — закрывает то, что внутри */
+          if (!h.object.isMesh || !h.object.visible || (inHold(h.object) && !(SOLID && h.object.userData.orig && h.object.material === h.object.userData.orig))) continue;
+          if (clippedAway(h)) continue; hid = true; break;
+        }
         g.occ = hid;
       });
     }
@@ -710,16 +723,28 @@
       });
     }
 
+    /* кнопки в одну строку (телефон во весь экран): включённый режим — в поле зрения, справа от закреплённой «Непрозрачный» */
+    var barW = 0;
+    function showOn() {
+      barW = bar.clientWidth;
+      var onB = bar.querySelector('[data-mode].is-on');
+      if (!onB || bar.scrollWidth <= bar.clientWidth + 2) return;
+      var pin = solidBtn && !solidBtn.hidden && getComputedStyle(solidBtn).position === 'sticky' ? solidBtn.offsetWidth + 4 : 0;
+      bar.scrollLeft = Math.max(0, onB.offsetLeft - 10 - pin);
+    }
+
     /* ---------- переключение режима ---------- */
     var seq = 0;
     function setMode(id) {
-      mode = id; cfg = MODES[id]; var my = ++seq;
+      mode = id; cfg = MODES[id]; var my = ++seq; SOLID = false;
       fadeCtx(id !== 'none' && id !== 'explode'); lineArt(id !== 'none' && id !== 'explode');
       Object.keys(built).forEach(function (k) { built[k].group.visible = false; });
       F = cfg.sys && cfg.sys.length ? buildFlows(id) : null; if (F) F.group.visible = true;
       thVel = cfg.explode ? 0 : 1;
       reset(); drawExplode(); setSub(); applyLook(); view(VIEW);
       [].forEach.call(bar.querySelectorAll('[data-mode]'), function (b) { b.classList.toggle('is-on', b.dataset.mode === id); });
+      /* кнопки в одну строку (телефон во весь экран): включённый режим — в поле зрения, в т. ч. после разборки → охлаждение */
+      showOn();
       buildTags(); TAG_KEY = '';
       if (cfg.internals && !INT) {
         if (ttl) ttl.querySelector('span').textContent = 'Загрузка механизма…';
@@ -731,6 +756,7 @@
     bar.addEventListener('click', function (e) {
       var b = e.target.closest('button'); if (!b) return;
       if (b.dataset.mode) { OUT = false; setMode(b.dataset.mode); }
+      else if (b.classList.contains('af-solid')) { SOLID = !SOLID; applyLook(); occKey = ''; renderer.shadowMap.needsUpdate = true; showOn(); }
       else if (b.dataset.v != null) view(+b.dataset.v);
       else if (b.classList.contains('af-play')) { playing = !playing; b.textContent = playing ? 'Пауза' : 'Пуск'; }
       else if (b.classList.contains('af-again')) { reset(); applyLook(); }
@@ -753,6 +779,7 @@
     function frameStep(now) {
       W = renderer.domElement.clientWidth || 1; H = renderer.domElement.clientHeight || 1;
       drawEngine(); if (cfg.explode || EXP.t) drawExplode(); follow(); drawFlows(); drawVols(); env.render(); drawTags(); drawStroke(); maybeDetail(); checkOcc(now);
+      if (bar.clientWidth !== barW) showOn();             // вошли во весь экран / вышли, повернули телефон
     }
     U.loop(frame, function () {
       var now = performance.now(), dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
@@ -768,7 +795,11 @@
   window.AE300Scan = {
     attach: function (frame, env) {
       var bar = document.createElement('div'); bar.className = 'af-ov';
-      bar.innerHTML = ORDER.map(function (k) { return '<button type="button" data-mode="' + k + '">' + MODES[k].t + '</button>'; }).join('') +
+      bar.innerHTML = ORDER.map(function (k) {
+          return '<button type="button" data-mode="' + k + '"' + (k === 'none' ? ' title="Обычный вид: двигатель как в жизни, на своём месте"' : '') + '>' + MODES[k].t + '</button>';
+        }).join('') +
+        /* в режимах систем двигатель — стекло; эта кнопка возвращает ему обычный, непрозрачный вид */
+        '<button type="button" class="af-solid" aria-pressed="false" hidden title="Показать двигатель непрозрачным, как в жизни; нажать ещё раз — снова полупрозрачный">Непрозрачный<span class="af-w"> двигатель</span></button>' +
         '<span class="af-sep"></span><button type="button" class="fig-cam is-on" data-v="0">Вид 1</button><button type="button" class="fig-cam" data-v="1">Вид 2</button>' +
         '<button type="button" class="af-play">Пауза</button><button type="button" class="af-again">Сначала</button><button type="button" class="af-cowl">Закрыть капот</button>';
       env.box.appendChild(bar);

@@ -1656,7 +1656,52 @@ button.ex-mark:hover{ outline:2px solid currentColor; outline-offset:1px; }
 .figure-frame.is-3d:-webkit-full-screen .fig-controls{ position:absolute; left:16px; right:16px; bottom:16px; z-index:4; margin:0;
   max-height:40vh; overflow-y:auto; background:rgba(255,255,255,.86); color:#0f1b33; }
 .figure-frame.is-3d:fullscreen .figure-cap, .figure-frame.is-3d.is-fs .figure-cap{ display:none; }
-.figure-frame.is-fs ~ *, .ws-view:has(.is-fs) .ws-map{ visibility:hidden; }
+/* Без Fullscreen API остальная страница прячется целиком: кадр лежит внутри «липкой» колонки,
+   и соседняя колонка (вкладки с фото) иначе рисовалась поверх модели, а с ней и шапка. */
+.has-fs body{ visibility:hidden; }
+.has-fs .figure-frame.is-fs{ visibility:visible; }
 @media (max-width:560px){
   .figure-frame.is-3d:fullscreen .fig-controls, .figure-frame.is-3d.is-fs .fig-controls{ left:8px; right:8px; bottom:8px; padding:8px 10px; }
+}
+/* iPhone: вырез сверху и полоска «домой» снизу — панель и кнопки не уходят под них */
+.figure-frame.is-3d.is-fs .fig-controls{ left:max(16px, env(safe-area-inset-left)); right:max(16px, env(safe-area-inset-right));
+  bottom:max(16px, env(safe-area-inset-bottom)); overscroll-behavior:contain; }
+@media (max-width:560px){
+  .figure-frame.is-3d.is-fs .fig-controls{ left:max(8px, env(safe-area-inset-left)); right:max(8px, env(safe-area-inset-right));
+    bottom:max(8px, env(safe-area-inset-bottom)); }
+}
+/* крестик выхода — справа вверху, под ним «Скрыть кнопки»; только во весь экран */
+.fig-fs-x, .fig-fs-ui{ display:none; position:absolute; z-index:7; top:max(10px, env(safe-area-inset-top)); right:max(10px, env(safe-area-inset-right));
+  width:44px; height:44px; align-items:center; justify-content:center; padding:0; border:1px solid rgba(232,237,246,.25); border-radius:50%;
+  background:rgba(11,19,34,.78); color:#e8edf6; cursor:pointer; }
+.fig-fs-ui{ top:calc(max(10px, env(safe-area-inset-top)) + 52px); }
+.fig-fs-x svg, .fig-fs-ui svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round; }
+.fig-fs-ui svg{ stroke-width:1.9; }
+.fig-fs-x:hover, .fig-fs-ui:hover{ background:rgba(23,36,60,.92); }
+.figure-frame.is-full .fig-fs-x, .figure-frame.is-full .fig-fs-ui{ display:flex; }
+/* кнопки скрыты — на экране только модель (и подписи деталей) */
+.figure-frame.is-3d.is-full.is-bare .fig-controls, .figure-frame.is-3d.is-full.is-bare .af-ov,
+.figure-frame.is-3d.is-full.is-bare .af-title{ display:none; }
+/* «Во весь экран» поверх модели — где панель кнопок под моделью (телефон, модель в тексте раздела) */
+.fig-fs-open{ position:absolute; z-index:5; right:10px; bottom:10px; display:flex; width:40px; height:40px; align-items:center; justify-content:center;
+  padding:0; border:1px solid rgba(232,237,246,.25); border-radius:8px; background:rgba(11,19,34,.72); color:#e8edf6; cursor:pointer; }
+.fig-fs-open svg{ width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+.fig-fs-open:hover{ background:rgba(23,36,60,.9); }
+.figure-frame.is-full .fig-fs-open{ display:none; }
+@media (min-width:1021px){ .ws-view .fig-fs-open{ display:none; } }
+/* такт рабочего цикла AE300 — над кнопкой */
+@media (max-width:1020px){ .ws-view .figure-frame:not(.is-full) .af-stroke{ bottom:60px; } }
+/* двигатель AE300 во весь экран: мини-плана систем нет — кнопки во всю ширину, до крестика */
+.figure-frame.is-full .af-ov{ top:max(10px, env(safe-area-inset-top)); left:max(10px, env(safe-area-inset-left));
+  right:calc(max(10px, env(safe-area-inset-right)) + 54px); }
+.figure-frame.is-full .af-title{ left:max(14px, env(safe-area-inset-left)); max-width:min(560px, calc(100% - 84px)); }
+@media (max-width:560px){
+  /* на телефоне — одна строка, листается вбок: иначе кнопки занимают четверть экрана */
+  .figure-frame.is-full .af-ov{ flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+  .figure-frame.is-full .af-ov::-webkit-scrollbar{ display:none; }
+  .figure-frame.is-full .af-ov button, .figure-frame.is-full .af-ov .af-sep{ flex:none; white-space:nowrap; }
+  /* «Непрозрачный» — первой и всегда на виду, остальные кнопки листаются под ней */
+  .figure-frame.is-full .af-ov .af-solid{ order:-1; position:sticky; left:0; z-index:1; background:#0b1322; }
+  .figure-frame.is-full .af-ov .af-solid.is-on{ background:#3d7bff; }
+  .figure-frame.is-full .af-solid .af-w{ display:none; }
 }

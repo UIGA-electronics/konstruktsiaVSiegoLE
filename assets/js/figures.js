@@ -1850,11 +1850,41 @@ var Figures = (function () {
            на телефоне; разворачиваем кадр целиком — вместе с кнопками,
            иначе в полноэкранном режиме нечем переключать сценарии. */
         var rfs = frame.requestFullscreen || frame.webkitRequestFullscreen;
-        /* Без Fullscreen API (iPhone) — кадр растягивается на окно через класс is-fs. */
+        /* Без Fullscreen API (iPhone) или когда браузер отказал — кадр растягивается на окно
+           через класс is-fs, а остальная страница прячется (html.has-fs, см. style.css). */
         var FS_IN = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', FS_OUT = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
         var fsb = iconBtn(FS_IN, 'Во весь экран');
+        /* Крестик в правом верхнем углу — выход на виду: на телефоне кнопку в панели внизу легко не найти. */
+        var fsx = document.createElement('button');
+        fsx.type = 'button';
+        fsx.className = 'fig-fs-x';
+        fsx.setAttribute('aria-label', 'Выйти из полноэкранного режима');
+        fsx.title = 'Выйти из полноэкранного режима';
+        fsx.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+        frame.appendChild(fsx);
+        /* Под крестиком — «Скрыть кнопки»: на телефоне панель занимает до 40 % экрана, а хочется видеть модель целиком. */
+        var EYE = 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+            EYE_OFF = 'M3 3l18 18M10.6 5.1A10.9 10.9 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-3.2 4.2M6.6 6.6C3.9 8.3 2 12 2 12s3.6 7 10 7a10.6 10.6 0 0 0 5.4-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2';
+        var fsu = document.createElement('button');
+        fsu.type = 'button';
+        fsu.className = 'fig-fs-ui';
+        function uiSync() {
+          var bare = frame.classList.contains('is-bare'), t = bare ? 'Показать кнопки' : 'Скрыть кнопки';
+          fsu.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + (bare ? EYE : EYE_OFF) + '"/></svg>';
+          fsu.setAttribute('aria-label', t);
+          fsu.setAttribute('aria-pressed', bare ? 'true' : 'false');
+          fsu.title = t;
+        }
+        fsu.addEventListener('click', function () { frame.classList.toggle('is-bare'); uiSync(); });
+        uiSync();
+        frame.appendChild(fsu);
         function fsSync() {
+          var fe = document.fullscreenElement || document.webkitFullscreenElement;
+          /* настоящий режим включился позже запасного — запасной снимаем, иначе после выхода кадр останется поверх */
+          if (fe === frame && frame.classList.contains('is-fs')) frame.classList.remove('is-fs');
           var on = isFull();
+          frame.classList.toggle('is-full', on);
+          if (!on && frame.classList.contains('is-bare')) { frame.classList.remove('is-bare'); uiSync(); }
           document.documentElement.classList.toggle('has-fs', frame.classList.contains('is-fs'));
           fsb.querySelector('path').setAttribute('d', on ? FS_OUT : FS_IN);
           fsb.setAttribute('aria-label', on ? 'Свернуть' : 'Во весь экран');
@@ -1863,14 +1893,29 @@ var Figures = (function () {
           /* Размеры приходят не сразу — даём браузеру разложить кадр. */
           fit(); setTimeout(fit, 60); setTimeout(fit, 300);
         }
-        fsb.addEventListener('click', function () {
+        function fsFallback() { if (!isFull()) { frame.classList.add('is-fs'); fsSync(); } }
+        function fsExit() {
           var fe = document.fullscreenElement || document.webkitFullscreenElement;
           if (fe === frame) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
-          if (frame.classList.contains('is-fs')) { frame.classList.remove('is-fs'); fsSync(); return; }
-          var p = rfs ? rfs.call(frame) : null;
-          if (!rfs) { frame.classList.add('is-fs'); fsSync(); }
-          else if (p && p.catch) p.catch(function () { frame.classList.add('is-fs'); fsSync(); });
-        });
+          if (frame.classList.contains('is-fs')) { frame.classList.remove('is-fs'); fsSync(); }
+        }
+        function fsEnter() {
+          var p = null;
+          if (rfs) { try { p = rfs.call(frame); } catch (e) { fsFallback(); return; } }
+          if (!rfs) fsFallback();
+          else if (p && p.then) p.catch(fsFallback);
+          /* старый Safari (webkitRequestFullscreen) обещания не возвращает: не включился за полсекунды — запасной режим */
+          else setTimeout(fsFallback, 500);
+        }
+        fsb.addEventListener('click', function () { if (isFull()) fsExit(); else fsEnter(); });
+        fsx.addEventListener('click', fsExit);
+        /* Та же кнопка поверх модели, в правом нижнем углу: на телефоне и в тексте раздела панель с иконкой
+           лежит под моделью и бывает за краем экрана. Где панель поверх модели (колонка практикума на
+           компьютере) и во весь экран — скрыта (style.css). */
+        var fso = iconBtn(FS_IN, 'Во весь экран');
+        fso.className = 'fig-fs-open';
+        fso.addEventListener('click', fsEnter);
+        box.appendChild(fso);
         tools.appendChild(fsb);
         listen(document, 'fullscreenchange', fsSync);
         listen(document, 'webkitfullscreenchange', fsSync);
