@@ -1638,3 +1638,25 @@ button.ex-mark:hover{ outline:2px solid currentColor; outline-offset:1px; }
 @media (max-width:560px){
   .af-ov button{ min-height:30px; padding:0 8px; font-size:12px; }
 }
+
+/* Во весь экран: модель на весь экран, панель кнопок поверх у нижнего края.
+   .is-fs — то же без Fullscreen API (iPhone): кадр закреплён поверх страницы. */
+.figure-frame.is-3d.is-fs{ position:fixed; inset:0; z-index:1000; height:100vh; height:100dvh; margin:0; }
+.has-fs, .has-fs body{ overflow:hidden; }
+.figure-frame.is-3d:fullscreen, .figure-frame.is-3d.is-fs{ display:block; padding:0; background:var(--view); }
+.figure-frame.is-3d:-webkit-full-screen{ display:block; padding:0; background:var(--view); }
+.figure-frame.is-3d:fullscreen .model3d, .figure-frame.is-3d.is-fs .model3d{ position:absolute; inset:0; height:auto; min-height:0; }
+.figure-frame.is-3d:-webkit-full-screen .model3d{ position:absolute; inset:0; height:auto; min-height:0; }
+.figure-frame.is-3d:fullscreen .model3d canvas, .figure-frame.is-3d.is-fs .model3d canvas{ position:absolute; inset:0; }
+.figure-frame.is-3d:-webkit-full-screen .model3d canvas{ position:absolute; inset:0; }
+.figure-frame.is-3d:fullscreen .fig-controls, .figure-frame.is-3d.is-fs .fig-controls{ position:absolute; left:16px; right:16px; bottom:16px; z-index:4; margin:0;
+  max-height:40vh; overflow-y:auto; background:rgba(255,255,255,.86); color:#0f1b33; border:1px solid rgba(15,27,51,.08);
+  -webkit-backdrop-filter:blur(14px); backdrop-filter:blur(14px);
+  --ink:#0f1b33; --ink-2:#4f5b73; --ink-3:#5f6a82; --line:#e1e5eb; --surface:#fff; --surface-2:#f1f4f8; --surface-3:#e5eaf1; }
+.figure-frame.is-3d:-webkit-full-screen .fig-controls{ position:absolute; left:16px; right:16px; bottom:16px; z-index:4; margin:0;
+  max-height:40vh; overflow-y:auto; background:rgba(255,255,255,.86); color:#0f1b33; }
+.figure-frame.is-3d:fullscreen .figure-cap, .figure-frame.is-3d.is-fs .figure-cap{ display:none; }
+.figure-frame.is-fs ~ *, .ws-view:has(.is-fs) .ws-map{ visibility:hidden; }
+@media (max-width:560px){
+  .figure-frame.is-3d:fullscreen .fig-controls, .figure-frame.is-3d.is-fs .fig-controls{ left:8px; right:8px; bottom:8px; padding:8px 10px; }
+}

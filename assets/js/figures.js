@@ -1850,27 +1850,33 @@ var Figures = (function () {
            на телефоне; разворачиваем кадр целиком — вместе с кнопками,
            иначе в полноэкранном режиме нечем переключать сценарии. */
         var rfs = frame.requestFullscreen || frame.webkitRequestFullscreen;
-        if (rfs) {
-          var FS_IN = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', FS_OUT = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
-          var fsb = iconBtn(FS_IN, 'Во весь экран');
-          fsb.addEventListener('click', function () {
-            if (document.fullscreenElement === frame) {
-              (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-            } else {
-              rfs.call(frame);
-            }
-          });
-          tools.appendChild(fsb);
-          listen(document, 'fullscreenchange', function () {
-            var on = document.fullscreenElement === frame;
-            fsb.querySelector('path').setAttribute('d', on ? FS_OUT : FS_IN);
-            fsb.setAttribute('aria-label', on ? 'Свернуть' : 'Во весь экран');
-            fsb.title = on ? 'Свернуть' : 'Во весь экран';
-            fsb.classList.toggle('is-on', on);
-            /* Размеры приходят не сразу — даём браузеру разложить кадр. */
-            setTimeout(fit, 60);
-          });
+        /* Без Fullscreen API (iPhone) — кадр растягивается на окно через класс is-fs. */
+        var FS_IN = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5', FS_OUT = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
+        var fsb = iconBtn(FS_IN, 'Во весь экран');
+        function fsSync() {
+          var on = isFull();
+          document.documentElement.classList.toggle('has-fs', frame.classList.contains('is-fs'));
+          fsb.querySelector('path').setAttribute('d', on ? FS_OUT : FS_IN);
+          fsb.setAttribute('aria-label', on ? 'Свернуть' : 'Во весь экран');
+          fsb.title = on ? 'Свернуть' : 'Во весь экран';
+          fsb.classList.toggle('is-on', on);
+          /* Размеры приходят не сразу — даём браузеру разложить кадр. */
+          fit(); setTimeout(fit, 60); setTimeout(fit, 300);
         }
+        fsb.addEventListener('click', function () {
+          var fe = document.fullscreenElement || document.webkitFullscreenElement;
+          if (fe === frame) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); return; }
+          if (frame.classList.contains('is-fs')) { frame.classList.remove('is-fs'); fsSync(); return; }
+          var p = rfs ? rfs.call(frame) : null;
+          if (!rfs) { frame.classList.add('is-fs'); fsSync(); }
+          else if (p && p.catch) p.catch(function () { frame.classList.add('is-fs'); fsSync(); });
+        });
+        tools.appendChild(fsb);
+        listen(document, 'fullscreenchange', fsSync);
+        listen(document, 'webkitfullscreenchange', fsSync);
+        listen(document, 'keydown', function (e) {
+          if (e.key === 'Escape' && frame.classList.contains('is-fs')) { frame.classList.remove('is-fs'); fsSync(); }
+        });
 
         /* список разделов — отдельной строкой в конце панели */
         if (navBox) bar.appendChild(navBox);
@@ -2569,12 +2575,16 @@ var Figures = (function () {
       /* Размер берём у самого элемента, а не у окна: схема может смонтироваться,
          пока страница ещё не разложена (скрытая вкладка, свёрнутая панель,
          поворот телефона) — тогда ширина нулевая и canvas залипает крошечным. */
+      function isFull() {
+        var fe = document.fullscreenElement || document.webkitFullscreenElement;
+        return fe === frame || frame.classList.contains('is-fs');
+      }
       function fit() {
         var nw = Math.round(box.clientWidth);
         if (nw < 40) return;              /* ещё нет раскладки — ждём */
-        var nh = inPane ? Math.max(200, Math.round(box.clientHeight))
-          : document.fullscreenElement === frame
-            ? Math.max(200, frame.clientHeight - bar.offsetHeight - 1)
+        /* во весь экран модель занимает весь кадр, панель кнопок лежит поверх */
+        var nh = isFull() ? Math.max(200, Math.round(frame.clientHeight))
+          : inPane ? Math.max(200, Math.round(box.clientHeight))
             : Math.round(nw * ratio(nw));
         renderer.setSize(nw, nh);
         camera.aspect = nw / nh;
@@ -2589,6 +2599,7 @@ var Figures = (function () {
       cleanup = function () {
         cleanup = null;
         if (drawQ) { cancelAnimationFrame(drawQ); drawQ = 0; }
+        if (frame.classList.contains('is-fs')) document.documentElement.classList.remove('has-fs');
         clearTimeout(tSharp);
         offs.forEach(function (off) { off(); });
         if (ro) ro.disconnect();
