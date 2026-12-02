@@ -1604,3 +1604,37 @@ button.ex-mark:hover{ outline:2px solid currentColor; outline-offset:1px; }
 @media (max-width:480px){ .ex-tabs small{ display:none; } .ex-seg button{ font-size:14px; } }
 @media (hover: none){ .ex-keys{ display:none; } }
 @media (prefers-reduced-motion: reduce){ .ex-live svg,.ex-btn.is-busy::after{ animation:none; } .ex-toast{ animation:none; } .ex-prog i{ transition:none; } }
+
+/* Двигатель AE300 по скану (ae300scan.js): кнопки режимов, заголовок, такт, подписи */
+.af-ov{ position:absolute; left:10px; right:10px; top:10px; z-index:3; display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+.af-ov button{ min-height:32px; padding:0 11px; border:1px solid rgba(232,237,246,.22); border-radius:6px; background:rgba(11,19,34,.78);
+  color:#e8edf6; font:inherit; font-size:13px; cursor:pointer; }
+.af-ov button:hover{ background:rgba(23,36,60,.9); }
+.af-ov button.is-on{ background:#3d7bff; border-color:#3d7bff; color:#fff; }
+.af-ov .fig-cam{ border-bottom-width:1px; }
+.af-sep{ flex:0 0 8px; }
+.af-title{ position:absolute; left:14px; z-index:2; max-width:min(560px, calc(100% - 28px)); pointer-events:none; color:#e8edf6;
+  text-shadow:0 1px 3px rgba(0,0,0,.7); }
+.af-title b{ display:block; font-size:var(--tw,32px); line-height:1.05; font-weight:700; }
+.af-title span{ display:inline-block; margin-top:6px; padding:4px 8px; border-radius:6px; background:rgba(11,19,34,.72);
+  font-size:14px; line-height:1.4; color:#e8edf6; text-shadow:none; }
+.af-title.is-narrow span{ font-size:13px; }
+.af-stroke{ position:absolute; right:14px; bottom:14px; z-index:2; padding:8px 12px; border-radius:8px; background:rgba(11,19,34,.8);
+  border-left:4px solid var(--sc,#3d7bff); color:#e8edf6; text-align:center; pointer-events:none; }
+.af-stroke[hidden]{ display:none; }
+.af-stroke small{ display:block; font-size:11px; letter-spacing:.06em; color:#aeb8cb; }
+.af-stroke b{ display:block; font-size:var(--sw,56px); line-height:1; color:var(--sc,#3d7bff); }
+.af-stroke span{ display:block; font-size:14px; }
+.af-note{ position:absolute; left:50%; top:50%; z-index:3; transform:translate(-50%,-50%); padding:8px 14px; border-radius:6px;
+  background:rgba(11,19,34,.82); color:#e8edf6; font-size:14px; }
+.af-tags svg{ position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.af-tag{ position:absolute; left:0; top:0; padding:2px 7px; border-radius:4px; background:rgba(11,19,34,.82); color:#e8edf6;
+  font-size:12px; line-height:1.35; white-space:nowrap; }
+.af-lead{ fill:none; stroke:rgba(232,237,246,.75); stroke-width:1; }
+.af-dot{ fill:#e8edf6; }
+/* в окне модели справа сверху мини-план систем: кнопки и заголовок не заходят под него */
+.ws-view .af-ov{ right:calc(clamp(150px,16vw,220px) + 32px); }
+.ws-view .af-title{ max-width:min(560px, calc(100% - clamp(150px,16vw,220px) - 60px)); }
+@media (max-width:560px){
+  .af-ov button{ min-height:30px; padding:0 8px; font-size:12px; }
+}

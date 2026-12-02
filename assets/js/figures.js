@@ -1548,6 +1548,14 @@ var Figures = (function () {
         ctrl.target.copy(tgt);
         ctrl.update();
 
+        /* Двигатель AE300 по скану (ae300scan.js): на странице силовой установки, opts.ae300. */
+        if (opts.ae300 && window.AE300Scan) {
+          try {
+            AE300Scan.attach(frame, { THREE: THREE, camera: camera, ctrl: ctrl, renderer: renderer, root: root, box: box, bar: bar,
+                                      render: render, opts: opts.ae300 });
+          } catch (e) { console.warn('AE300:', e); }
+        }
+
         /* Сценарии. В одиночном файле кнопки строятся из его клипов, в сборке
            из нескольких — только из opts.scenarios: у планера свои клипы
            закрылков, и на странице топлива они ни к чему. */

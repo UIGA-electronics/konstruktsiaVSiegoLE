@@ -2,7 +2,7 @@
    Стратегия «сеть впереди, кеш в запасе» — чтобы правки сайта
    доезжали до читателя сразу, а без связи страница всё равно открылась. */
 
-var CACHE = 'kioe-la-v136';
+var CACHE = 'kioe-la-v137';
 var CORE = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ var CORE = [
   './assets/js/kin-schemes.js',
   './assets/js/figures.js',
   './assets/js/airflow.js',
+  './assets/js/ae300scan.js',
   './assets/js/live3d.js',
   './assets/js/cockpit.js',
   './assets/js/g1000.js',

@@ -20,7 +20,7 @@
     {
       "t": "figure",
       "name": "model3d",
-      "caption": "Моторный отсек DA 40 NG: двигатель E4-A на мотораме, жгут и датчики EECU, системы наддува и выпуска, охлаждения и смазки.",
+      "caption": "Моторный отсек DA 40 NG: двигатель E4-A по скану настоящего двигателя УВАУ ГА. Кнопки показывают рабочий цикл, воздух и выхлоп, топливо, масло, охлаждение, редуктор и разборку.",
       "opts": {
         "src": [
           "models/da40/da40-airframe.glb",
@@ -35,12 +35,6 @@
         "groundY": 0.012,
         "shellKeep": "^gear|propel|tundra|beringer|hub cap",
         "shellKeepWith": [
-          {
-            "match": "propel",
-            "with": [
-              "models/da40/da40-engine.glb"
-            ]
-          },
           {
             "match": "gear|tundra|beringer|hub cap",
             "with": [
@@ -58,25 +52,7 @@
         "shellLevel": 2,
         "tall": true,
         "glow": "off",
-        "system": [
-          {
-            "src": "models/da40/da40-engine.glb",
-            "title": "Двигатель",
-            "plain": true
-          },
-          {
-            "src": "models/da40/da40-induction.glb",
-            "title": "Наддув и выпуск"
-          },
-          {
-            "src": "models/da40/da40-cooling.glb",
-            "title": "Охлаждение"
-          },
-          {
-            "src": "models/da40/da40-oil.glb",
-            "title": "Масло"
-          }
-        ],
+        "ae300": {},
         "context": [
           {
             "src": "models/da40/da40-fuel.glb",
@@ -94,41 +70,6 @@
             "title": "Носовая стойка",
             "match": "^nose (gear|wheel)",
             "asBase": true
-          }
-        ],
-        "elements": [
-          {
-            "title": "Двигатель",
-            "files": [
-              "models/da40/da40-engine.glb"
-            ],
-            "hint": "Двигатель E4-A: блок, головка, редуктор, навесные агрегаты, моторама"
-          },
-          {
-            "title": "Датчики и проводка",
-            "match": "sensor|harness|connector|wire",
-            "hint": "Жгуты свечей и форсунок, датчики EECU"
-          },
-          {
-            "title": "Наддув и выпуск",
-            "files": [
-              "models/da40/da40-induction.glb"
-            ],
-            "hint": "Заборник, фильтр, турбокомпрессор, интеркулер, выпуск"
-          },
-          {
-            "title": "Охлаждение",
-            "files": [
-              "models/da40/da40-cooling.glb"
-            ],
-            "hint": "Радиатор, термостат, расширительный бачок, контур обогрева кабины"
-          },
-          {
-            "title": "Масло",
-            "files": [
-              "models/da40/da40-oil.glb"
-            ],
-            "hint": "Маслоохладитель, горловина со щупом, сапун и дренажи, смазка турбины"
           }
         ],
         "view": [
