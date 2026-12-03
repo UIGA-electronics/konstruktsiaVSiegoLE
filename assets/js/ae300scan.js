@@ -138,6 +138,10 @@
       }
       PARTS[nm] = e;
     });
+    /* ремень привода агрегатов (новый, по шкивам): текстура бежит со скоростью обода коленвала —
+       сдвиг u = −θ·R/L (R — радиус средней линии ремня на шкиве коленвала, L — длина плитки текстуры; из extras узла) */
+    var BELT = null;
+    if (PARTS.belt) PARTS.belt.meshes.forEach(function (o) { var b = o.userData && o.userData.belt; if (b && b.L && o.material && o.material.map) BELT = { map: o.material.map, k: b.R / b.L }; });
     hold.updateMatrixWorld(true);
     Object.keys(PARTS).forEach(function (nm) {
       var e = PARTS[nm], c = new THREE.Box3().setFromObject(e.node).getCenter(new THREE.Vector3()), best = null, bd = 1e9, v = new THREE.Vector3();
@@ -449,6 +453,7 @@
     function drawEngine() {
       var th = TH * Math.PI / 180;
       Object.keys(PARTS).forEach(function (n) { var e = PARTS[n]; if (e.piv) e.piv.quaternion.setFromAxisAngle(e.axis, th * e.d.ratio); });
+      if (BELT) BELT.map.offset.x = -th * BELT.k;
       if (PROP) PROP.r.quaternion.setFromAxisAngle(PROP.ax, th * PROP.k);
       if (!INT || !INT.scene.visible) return;
       var N = INT.nodes, P = DATA.parts;
