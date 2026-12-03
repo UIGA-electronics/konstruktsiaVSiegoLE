@@ -133,7 +133,9 @@ body{ margin:0; background:var(--bg); color:var(--ink); font-family:var(--font);
    гасим самоигрывающиеся анимации и плавную прокрутку, но не короткие переходы
    при наведении и открытии — раньше гасли и они, и у таких читателей полосы,
    меню и вкладки перескакивали рывком, будто сайт сломан. */
-@media (prefers-reduced-motion: reduce){ *,*::before,*::after{ animation-duration:.001ms !important; animation-delay:0s !important; scroll-behavior:auto !important; } }
+/* Анимации внутри схем и моделей (.figure-frame: потоки, пульс подсказок) — содержание, их флаг не гасит. */
+@media (prefers-reduced-motion: reduce){ *,*::before,*::after{ scroll-behavior:auto !important; }
+  *:not(.figure-frame *),*:not(.figure-frame *)::before,*:not(.figure-frame *)::after{ animation-duration:.001ms !important; animation-delay:0s !important; } }
 ::selection{ background:var(--tint-2); }
 img{ max-width:100%; }
 svg{ fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
@@ -422,7 +424,6 @@ tbody th{ font-weight:500; }
 .figure-frame .f-flow.rev{ animation-direction:reverse; }
 @keyframes f-flow{ to{ stroke-dashoffset:-28; } }
 @keyframes f-air{ to{ stroke-dashoffset:-24; } }
-@media (prefers-reduced-motion: reduce){ .figure-frame .f-flow{ animation:none; } }
 /* схему с ползунком можно тянуть прямо по рисунку */
 .figure-frame.is-scrub .figure-svg svg{ cursor:ew-resize; touch-action:pan-y; }
 /* Чертёж «как в AMM»: виды-панели, чёрная линия по белому, подвижная
@@ -498,7 +499,6 @@ tbody th{ font-weight:500; }
 .k-hand.is-main{ stroke:var(--acc); stroke-width:1.6; stroke-dasharray:3 4; fill:color-mix(in oklab, var(--acc) 10%, transparent); animation:k-pulse 2.4s ease-in-out infinite; transform-box:fill-box; transform-origin:center; }
 .figure-frame.is-drag .k-hand, .figure-frame.is-drag svg{ cursor:grabbing; }
 @keyframes k-pulse{ 0%,100%{ transform:scale(1); opacity:.9; } 50%{ transform:scale(1.18); opacity:.45; } }
-@media (prefers-reduced-motion: reduce){ .k-hand.is-main{ animation:none; } }
 .kin-stage .pl-spot{ width:24px; height:24px; font-size:12px; }
 .k-out{ flex-basis:100%; order:9; }
 /* Переключатель вида рисунка: упрощённо или как в AMM */
@@ -633,7 +633,6 @@ tbody th{ font-weight:500; }
   animation:a-pulse 2.4s var(--ease) infinite; transform-box:fill-box; transform-origin:center; }
 .figure-frame circle.a-hit.is-drag{ animation:none; stroke-dasharray:none; }
 @keyframes a-pulse{ 0%,100%{ transform:scale(1); } 50%{ transform:scale(1.12); } }
-@media (prefers-reduced-motion: reduce){ .figure-frame circle.a-hit{ animation:none; } }
 /* трос: натянутая ветвь красная (передаёт усилие), ослабленная — тонкая */
 .figure-frame .a-cab{ fill:none; stroke:#141a26; stroke-width:1.1; }
 .figure-frame .a-cabT{ fill:none; stroke:var(--red-ink); stroke-width:1.8; }
